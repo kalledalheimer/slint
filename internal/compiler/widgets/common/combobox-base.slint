@@ -29,6 +29,7 @@ export component ComboBoxBase {
     // On Android a FocusOut commits the preedit text and fires `edited` while the popup is
     // being shown (text.rs:1646-1665).
     property <bool> opening-popup;
+    property <bool> edit-pending;
 
     public function user-edited(new-text: string) {
         root.edited(new-text);
@@ -36,6 +37,7 @@ export component ComboBoxBase {
         if !root.editable {
             return;
         }
+        root.edit-pending = true;
         if root.model.length == 0 {
             if root.popup-open {
                 root.close-popup();
@@ -108,6 +110,11 @@ export component ComboBoxBase {
         if root.editable && root.model.length == 0 && root.popup-open {
             root.close-popup();
         }
+        if root.editable && root.model.length > 0 && !root.popup-open && root.edit-pending && root.text-has-focus && !root.opening-popup {
+            root.opening-popup = true;
+            root.show-popup();
+            root.opening-popup = false;
+        }
     }
 
     changed current-index => {
@@ -115,8 +122,17 @@ export component ComboBoxBase {
     }
 
     changed text-has-focus => {
-        if root.editable && !root.text-has-focus && root.popup-open {
-            root.close-popup();
+        if root.editable && !root.text-has-focus {
+            root.edit-pending = false;
+            if root.popup-open {
+                root.close-popup();
+            }
+        }
+    }
+
+    changed popup-open => {
+        if root.editable && !root.popup-open && root.model.length > 0 {
+            root.edit-pending = false;
         }
     }
 
