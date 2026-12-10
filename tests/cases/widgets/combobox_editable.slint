@@ -474,4 +474,83 @@ mock_elapsed_time(500);
 assert_eq!(expanded(), Some(false));
 ```
 
+```rust
+use slint::{platform::Key, SharedString};
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+instance.set_text("".into());
+mock_elapsed_time(500);
+
+let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+let combobox = combobox_search.next().unwrap();
+let position = combobox.absolute_position();
+let size = combobox.size();
+let press = |key: Key| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(key));
+let control = |letter: &str| {
+    slint_testing::send_keyboard_char(&instance, Key::Control.into(), true);
+    slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(letter));
+    slint_testing::send_keyboard_char(&instance, Key::Control.into(), false);
+};
+let expanded = || combobox.accessible_expanded();
+
+// Application writes to `text`, repeated or non-ASCII, fire no `edited` and open nothing.
+slint_testing::send_mouse_click(&instance, position.x + 40., position.y + size.height / 2.);
+assert_eq!(expanded(), Some(false));
+for _ in 0..2 {
+    instance.set_text("Q".into());
+    mock_elapsed_time(500);
+    assert_eq!(instance.get_text(), "Q");
+    assert_eq!(instance.get_edited_log(), "");
+    assert_eq!(expanded(), Some(false));
+}
+instance.set_text("Zoë".into());
+mock_elapsed_time(500);
+assert_eq!(instance.get_text(), "Zoë");
+assert_eq!(instance.get_edited_log(), "");
+assert_eq!(expanded(), Some(false));
+
+// Delete is an edit.
+instance.set_text("za".into());
+press(Key::Home);
+press(Key::Delete);
+assert_eq!(instance.get_text(), "a");
+assert_eq!(instance.get_edited_log(), "a|");
+assert_eq!(expanded(), Some(true));
+
+// So is a cut that empties the text.
+press(Key::Escape);
+assert_eq!(expanded(), Some(false));
+control("a");
+control("x");
+assert_eq!(instance.get_text(), "");
+assert_eq!(instance.get_edited_log(), "a||");
+assert_eq!(expanded(), Some(true));
+
+// And a paste.
+press(Key::Escape);
+assert_eq!(expanded(), Some(false));
+control("v");
+assert_eq!(instance.get_text(), "a");
+assert_eq!(instance.get_edited_log(), "a||a|");
+assert_eq!(expanded(), Some(true));
+
+// A write to `text` from inside `edited` causes no nested `edited`.
+press(Key::Escape);
+instance.on_box_edited({
+    let weak = instance.as_weak();
+    move |text| {
+        if text == "up" {
+            weak.upgrade().unwrap().set_text("UP".into());
+        }
+    }
+});
+instance.set_text("".into());
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("u"));
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("p"));
+assert_eq!(instance.get_text(), "UP");
+assert!(instance.get_edited_log().ends_with("u|up|"), "{}", instance.get_edited_log());
+assert!(!instance.get_edited_log().contains("UP|"), "{}", instance.get_edited_log());
+```
+
 */
