@@ -31,6 +31,8 @@ export component ComboBoxBase {
 
     in property <bool> enabled: true;
     in property <[string]> model;
+    in property <bool> editable;
+    in-out property <string> text;
     in property <length> horizontal-padding;
     in property <length> vertical-padding;
     in property <length> left-padding: root.horizontal-padding;
@@ -70,6 +72,7 @@ export component ComboBoxBase {
     callback accept-selection(index: int) -> bool;
     accept-selection(index) => { return true; }
     callback selected(current-value: string);
+    callback edited(text: string);
     callback highlighted(index: int);
 
     public function open() {

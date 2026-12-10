@@ -7,19 +7,32 @@ export component ComboBoxBase {
     implement ComboBoxInterface <=> self;
 
     in property <[string]> model;
+    in property <bool> editable;
     in property <bool> enabled <=> i-focus-scope.enabled;
-    out property <bool> has-focus: (i-focus-scope.has-focus || popup-has-focus) && root.enabled;
+    out property <bool> has-focus: (i-focus-scope.has-focus || popup-has-focus || (root.editable && (root.text-has-focus || root.popup-open))) && root.enabled;
     out property <bool> pressed <=> i-touch-area.pressed;
     out property <bool> has-hover: i-touch-area.has-hover;
     in-out property <int> current-index: 0;
     in-out property <string> current-value: root.model[root.current-index];
+    in-out property <string> text: root.current-value;
 
     // Set from the ComboBox when the popup has the focus
     in-out property <bool> popup-has-focus;
+    in property <bool> text-has-focus;
+    in property <bool> popup-open;
 
     callback selected(current-value: string);
+    callback edited(text: string);
     callback show-popup();
     callback close-popup();
+
+    public function user-edited(new-text: string) {
+        root.edited(new-text);
+
+        if root.editable && root.model.length > 0 && !root.popup-open {
+            root.show-popup();
+        }
+    }
 
     public function select(index: int) {
         if !root.enabled {
