@@ -97,6 +97,12 @@ export component ComboBoxBase {
         root.update-current-value();
     }
 
+    changed text-has-focus => {
+        if root.editable && !root.text-has-focus && root.popup-open {
+            root.close-popup();
+        }
+    }
+
     // A write to `current-value` (host or declarative) expresses "select the row with this
     // value": look it up in `model` and resolve `current-index` — and, through it,
     // `current-value` itself — to match, or to "" if not found.
