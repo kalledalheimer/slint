@@ -176,7 +176,7 @@ export component ComboBoxBase {
             }
 
             scroll-event(event) => {
-                if (!root.has-focus) {
+                if (!root.has-focus || root.editable) {
                     return reject;
                 }
                 if (event.delta-y < -root.scroll-delta) {

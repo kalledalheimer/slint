@@ -244,4 +244,60 @@ slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("x")
 assert_eq!(instance.get_text(), "x");
 ```
 
+```rust
+use slint::{platform::{Key, WindowEvent}, LogicalPosition, SharedString};
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+instance.set_text("".into());
+mock_elapsed_time(500);
+
+let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+let combobox = combobox_search.next().unwrap();
+let position = combobox.absolute_position();
+let size = combobox.size();
+let center_y = position.y + size.height / 2.;
+let press = |key: Key| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(key));
+let assert_unchanged = |open: bool| {
+    assert_eq!(instance.get_current_index(), 0);
+    assert_eq!(instance.get_current_value(), "Aaa");
+    assert_eq!(instance.get_text(), "B");
+    assert_eq!(combobox.accessible_expanded(), Some(open));
+    assert!(instance.get_has_focus());
+    assert_eq!(instance.get_selected_log(), "");
+};
+
+slint_testing::send_mouse_click(&instance, position.x + 40., center_y);
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("B"));
+assert_unchanged(true);
+
+// With the popup open, Up, Down and Enter change nothing.
+for key in [Key::UpArrow, Key::DownArrow, Key::Return] {
+    press(key);
+    assert_unchanged(true);
+}
+
+// Esc closes the popup and changes nothing else.
+press(Key::Escape);
+assert_unchanged(false);
+
+// With the popup closed, the keys leave the popup closed.
+for key in [Key::UpArrow, Key::DownArrow, Key::Return, Key::Escape] {
+    press(key);
+    assert_unchanged(false);
+}
+
+// The wheel leaves the selection alone, over the padding and over the text.
+for x in [position.x + 4., position.x + 40.] {
+    for delta_y in [-30., 30.] {
+        instance.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(x, center_y),
+            delta_x: 0.,
+            delta_y,
+        });
+        assert_unchanged(false);
+    }
+}
+```
+
 */
