@@ -553,4 +553,138 @@ assert!(instance.get_edited_log().ends_with("u|up|"), "{}", instance.get_edited_
 assert!(!instance.get_edited_log().contains("UP|"), "{}", instance.get_edited_log());
 ```
 
+```rust
+use slint::{platform::{Key, PointerEventButton, WindowEvent}, LogicalPosition, ModelRc, SharedString, VecModel};
+use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+
+let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+let combobox = combobox_search.next().unwrap();
+let position = combobox.absolute_position();
+let size = combobox.size();
+let center_y = position.y + size.height / 2.;
+let chevron_x = position.x + size.width - 12.;
+let text_x = position.x + 40.;
+let click = |x: f32, y: f32| slint_testing::send_mouse_click(&instance, x, y);
+let expanded = || combobox.accessible_expanded();
+let row = |label: &str| {
+    slint_testing::ElementQuery::from_root(&instance)
+        .match_accessible_role(slint_testing::AccessibleRole::ListItem)
+        .find_all()
+        .into_iter()
+        .find(|row| row.accessible_label().unwrap().as_str() == label)
+        .unwrap()
+};
+// Positions of elements inside the popup are relative to the popup, which opens below the box.
+let popup_origin = (position.x, position.y + size.height);
+let cursor = || slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor());
+let text_cursor = MouseCursorInner::BuiltIn(BuiltInMouseCursor::Text);
+
+// The chevron opens the popup, also when another widget had the focus, and the text part keeps the focus.
+instance.invoke_focus_before();
+assert!(instance.get_before_has_focus());
+click(chevron_x, center_y);
+assert_eq!(expanded(), Some(true));
+assert!(instance.get_has_focus());
+assert!(!instance.get_before_has_focus());
+assert_eq!(instance.get_text(), "Aaa");
+assert_eq!(instance.get_edited_log(), "");
+
+// A second click on the chevron closes it.
+click(chevron_x, center_y);
+assert_eq!(expanded(), Some(false));
+assert!(instance.get_has_focus());
+
+// A picked row lands in the text, fires `selected` and no `edited`, and leaves the focus in the text.
+click(chevron_x, center_y);
+assert_eq!(expanded(), Some(true));
+let ccc = row("Ccc");
+let (ccc_position, ccc_size) = (ccc.absolute_position(), ccc.size());
+click(popup_origin.0 + ccc_position.x + ccc_size.width / 2., popup_origin.1 + ccc_position.y + ccc_size.height / 2.);
+assert_eq!(instance.get_text(), "Ccc");
+assert_eq!(instance.get_current_index(), 2);
+assert_eq!(instance.get_current_value(), "Ccc");
+assert_eq!(instance.get_selected_log(), "Ccc|");
+assert_eq!(instance.get_edited_log(), "");
+assert_eq!(expanded(), Some(false));
+assert!(instance.get_has_focus());
+
+// A click on the popup's padding keeps the popup open and the focus in the text.
+click(chevron_x, center_y);
+assert_eq!(expanded(), Some(true));
+let aaa = row("Aaa");
+let (aaa_position, aaa_size) = (aaa.absolute_position(), aaa.size());
+click(popup_origin.0 + aaa_position.x + aaa_size.width / 2., popup_origin.1 + aaa_position.y - 2.);
+assert_eq!(expanded(), Some(true));
+assert!(instance.get_has_focus());
+instance.set_text("".into());
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("z"));
+assert_eq!(instance.get_text(), "z");
+assert_eq!(expanded(), Some(true));
+
+// After typing, a picked row still replaces the text.
+let bbb = row("Bbb");
+let (bbb_position, bbb_size) = (bbb.absolute_position(), bbb.size());
+click(popup_origin.0 + bbb_position.x + bbb_size.width / 2., popup_origin.1 + bbb_position.y + bbb_size.height / 2.);
+assert_eq!(instance.get_text(), "Bbb");
+assert_eq!(instance.get_current_index(), 1);
+assert_eq!(instance.get_selected_log(), "Ccc|Bbb|");
+assert_eq!(instance.get_edited_log(), "z|");
+assert_eq!(expanded(), Some(false));
+assert!(instance.get_has_focus());
+
+// A click on the widget's padding focuses the text part and opens nothing.
+instance.invoke_focus_before();
+assert!(!instance.get_has_focus());
+click(position.x + 4., center_y);
+assert!(instance.get_has_focus());
+assert_eq!(expanded(), Some(false));
+
+// So does a click into the text.
+instance.invoke_focus_before();
+assert!(!instance.get_has_focus());
+click(text_x, center_y);
+assert!(instance.get_has_focus());
+assert_eq!(expanded(), Some(false));
+
+// The pointer is a text cursor over the text and not over the chevron.
+instance.set_text("Aaa".into());
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(text_x, center_y) });
+assert_eq!(cursor(), text_cursor);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(chevron_x, center_y) });
+assert_ne!(cursor(), text_cursor);
+
+// Dragging across the text selects it without opening the popup.
+mock_elapsed_time(1000);
+let edited_log = instance.get_edited_log();
+instance.window().dispatch_event(WindowEvent::PointerPressed {
+    position: LogicalPosition::new(position.x + 120., center_y),
+    button: PointerEventButton::Left,
+});
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(position.x + 4., center_y) });
+instance.window().dispatch_event(WindowEvent::PointerReleased {
+    position: LogicalPosition::new(position.x + 4., center_y),
+    button: PointerEventButton::Left,
+});
+assert_eq!(expanded(), Some(false));
+assert!(instance.get_has_focus());
+assert_eq!(instance.get_edited_log(), edited_log);
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("Z"));
+assert_eq!(instance.get_text(), "Z");
+assert!(instance.get_edited_log().ends_with("Z|"), "{}", instance.get_edited_log());
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Escape));
+assert_eq!(expanded(), Some(false));
+
+// With an empty model, the chevron focuses the text part and opens nothing.
+instance.invoke_focus_before();
+assert!(!instance.get_has_focus());
+instance.set_model(ModelRc::new(VecModel::<SharedString>::default()));
+mock_elapsed_time(500);
+click(chevron_x, center_y);
+assert!(instance.get_has_focus());
+assert_eq!(expanded(), Some(false));
+```
+
 */

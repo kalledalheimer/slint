@@ -125,6 +125,22 @@ export component ComboBox {
                 base.user-edited(t);
             }
         }
+
+        chevron-area := TouchArea {
+            x: line-edit.x + line-edit.width;
+            y: 0;
+            width: parent.width - self.x;
+            height: parent.height;
+            visible: root.editable;
+            enabled: root.enabled;
+
+            clicked => {
+                line-edit.focus();
+                if root.model.length > 0 {
+                    base.show-popup();
+                }
+            }
+        }
     }
 
     // focus border
@@ -143,6 +159,8 @@ export component ComboBox {
         forward-focus: inner-fs;
 
         inner-fs := FocusScope {
+            enabled: !root.editable;
+
             focus-changed-event => {
                 base.popup-has-focus = self.has-focus;
             }
@@ -167,6 +185,9 @@ export component ComboBox {
 
                             touch-area := TouchArea {
                                 clicked => {
+                                    if root.editable {
+                                        base.text = value;
+                                    }
                                     base.select(index);
                                     popup.close();
                                 }
