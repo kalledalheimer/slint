@@ -300,4 +300,95 @@ for x in [position.x + 4., position.x + 40.] {
 }
 ```
 
+```rust
+use std::rc::Rc;
+use slint::{platform::Key, ModelRc, SharedString, VecModel};
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+instance.set_text("".into());
+mock_elapsed_time(500);
+
+let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+let combobox = combobox_search.next().unwrap();
+let position = combobox.absolute_position();
+let size = combobox.size();
+let list_items = || {
+    slint_testing::ElementQuery::from_root(&instance)
+        .match_accessible_role(slint_testing::AccessibleRole::ListItem)
+        .find_all()
+        .iter()
+        .map(|row| row.accessible_label().unwrap().to_string())
+        .collect::<Vec<_>>()
+};
+let model_of = |items: &[&str]| -> ModelRc<SharedString> {
+    Rc::new(VecModel::from(items.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>())).into()
+};
+let press = |key: Key| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(key));
+
+// The application narrows the model from `edited`, and empties it for "Bbx".
+instance.on_box_edited({
+    let weak = instance.as_weak();
+    let model_of = model_of.clone();
+    move |text| {
+        let instance = weak.upgrade().unwrap();
+        match text.as_str() {
+            "Bb" => instance.set_model(model_of(&["Bbb"])),
+            "Bbx" => instance.set_model(model_of(&[])),
+            _ => {}
+        }
+    }
+});
+
+slint_testing::send_mouse_click(&instance, position.x + 40., position.y + size.height / 2.);
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("B"));
+assert_eq!(combobox.accessible_expanded(), Some(true));
+assert_eq!(list_items(), ["Aaa", "Bbb", "Ccc"]);
+
+// A model replaced inside the handler is what the popup shows.
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("b"));
+assert_eq!(instance.get_text(), "Bb");
+assert_eq!(combobox.accessible_expanded(), Some(true));
+assert_eq!(list_items(), ["Bbb"]);
+
+// An empty model closes the popup, and the focus stays in the text.
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("x"));
+assert_eq!(instance.get_text(), "Bbx");
+assert_eq!(combobox.accessible_expanded(), Some(false));
+assert!(instance.get_has_focus());
+mock_elapsed_time(500);
+assert_eq!(combobox.accessible_expanded(), Some(false));
+assert!(instance.get_has_focus());
+
+// Backspace brings the narrowed list back.
+press(Key::Backspace);
+assert_eq!(instance.get_text(), "Bb");
+assert_eq!(list_items(), ["Bbb"]);
+assert_eq!(combobox.accessible_expanded(), Some(true));
+
+// Deleting the last character fires `edited` with the empty string.
+press(Key::Backspace);
+press(Key::Backspace);
+assert_eq!(instance.get_text(), "");
+assert!(instance.get_edited_log().ends_with("B||"), "{}", instance.get_edited_log());
+assert_eq!(combobox.accessible_expanded(), Some(true));
+
+// A non-ASCII character arrives unchanged, and `edited` carries the whole text.
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("\u{e9}"));
+assert_eq!(instance.get_text(), "\u{e9}");
+assert!(instance.get_edited_log().ends_with("\u{e9}|"), "{}", instance.get_edited_log());
+assert_eq!(combobox.accessible_expanded(), Some(true));
+assert!(instance.get_has_focus());
+
+// An empty model set by the application, outside any handler, closes the popup too.
+instance.set_model(model_of(&[]));
+mock_elapsed_time(500);
+assert_eq!(combobox.accessible_expanded(), Some(false));
+assert!(instance.get_has_focus());
+
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("\t"));
+mock_elapsed_time(500);
+assert!(!instance.get_has_focus());
+```
+
 */
