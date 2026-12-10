@@ -35,14 +35,19 @@ export component ComboBox {
             background.border-color: FluentPalette.border;
             text.color: FluentPalette.text-disabled;
             icon.colorize: FluentPalette.text-disabled;
+            line-edit.text-color: FluentPalette.text-disabled;
         }
-        pressed when base.pressed : {
+        editable-focused when root.editable && root.has-focus : {
+            background.background: FluentPalette.control-input-active;
+            focus-border.background: FluentPalette.accent-background;
+        }
+        pressed when base.pressed && !root.editable : {
             background.background: FluentPalette.control-alt-tertiary;
             background.border-color: FluentPalette.border;
             text.color: FluentPalette.text-secondary;
             icon.colorize: FluentPalette.text-tertiary;
         }
-        hover when base.has-hover : {
+        hover when base.has-hover && !root.editable : {
             background.background: FluentPalette.control-secondary;
         }
     ]
@@ -70,10 +75,10 @@ export component ComboBox {
     }
 
     background := Rectangle {
-        border-radius: 3px;
+        border-radius: root.editable ? 4px : 3px;
         background: FluentPalette.control-background;
         border-width: 1px;
-        border-color: FluentPalette.control-border;
+        border-color: root.editable ? FluentPalette.text-control-border : FluentPalette.control-border;
 
         animate border-color { duration: 200ms; }
 
@@ -141,10 +146,18 @@ export component ComboBox {
                 }
             }
         }
+
+        focus-border := Rectangle {
+            x: parent.border-radius;
+            y: parent.height - self.height;
+            width: parent.width - 2 * parent.border-radius;
+            height: 2px;
+            border-radius: 1px;
+        }
     }
 
     // focus border
-    if root.has-focus && root.enabled : FocusBorder {
+    if root.has-focus && root.enabled && !root.editable : FocusBorder {
         border-radius: background.border-radius;
     }
 
