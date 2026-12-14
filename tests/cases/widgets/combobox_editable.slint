@@ -687,4 +687,125 @@ assert!(instance.get_has_focus());
 assert_eq!(expanded(), Some(false));
 ```
 
+```rust
+use std::cell::Cell;
+use std::rc::Rc;
+use slint::{platform::{Key, WindowEvent}, SharedString};
+use i_slint_backend_testing::mock_elapsed_time;
+
+fn press(window: &slint::Window, text: SharedString) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn type_text(window: &slint::Window, text: &str) {
+    for c in text.chars() {
+        press(window, SharedString::from(c));
+    }
+}
+
+fn popup_windows(instance: &TestCase) -> Vec<std::rc::Rc<dyn slint::platform::WindowAdapter>> {
+    slint_testing::native_popup_windows(instance.window()).unwrap()
+}
+
+// Every popup is its own window, the way Qt does it, and the keys go to that window while it is open.
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+instance.set_text("".into());
+mock_elapsed_time(500);
+let window = instance.window();
+
+let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+let combobox = combobox_search.next().unwrap();
+let mut after_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::after");
+let after = after_search.next().unwrap();
+let position = combobox.absolute_position();
+let size = combobox.size();
+let focus_owners = || {
+    [instance.get_before_has_focus(), instance.get_has_focus(), instance.get_after_has_focus()]
+        .into_iter()
+        .filter(|focused| *focused)
+        .count()
+};
+let edited_count = Rc::new(Cell::new(0));
+instance.on_box_edited({
+    let edited_count = edited_count.clone();
+    move |_| edited_count.set(edited_count.get() + 1)
+});
+
+slint_testing::send_mouse_click(&instance, position.x + 40., position.y + size.height / 2.);
+assert!(instance.get_has_focus(), "click focuses the text part");
+assert!(popup_windows(&instance).is_empty(), "click opens no popup");
+
+// The first typed key opens the popup as a window of its own, and the focus stays in one place.
+type_text(window, "B");
+assert!(instance.get_text() == "B", "first key lands in the text");
+assert_eq!(popup_windows(&instance).len(), 1, "first key opens the popup window");
+assert_eq!(combobox.accessible_expanded(), Some(true));
+assert!(instance.get_has_focus(), "text part keeps the focus");
+assert_eq!(focus_owners(), 1, "exactly one item has the focus");
+assert_eq!(edited_count.get(), 1);
+
+// Keys to the popup window and to the main window land in the text, in the order typed.
+let popup = popup_windows(&instance).remove(0);
+type_text(popup.window(), "b");
+type_text(window, "x");
+type_text(popup.window(), "\u{e9}");
+assert!(instance.get_text() == "Bbx\u{e9}", "keys land in the order typed");
+assert_eq!(edited_count.get(), 4);
+assert_eq!(popup_windows(&instance).len(), 1, "typing keeps one popup window");
+assert!(instance.get_has_focus(), "text part keeps the focus while typing");
+assert_eq!(focus_owners(), 1, "exactly one item has the focus while typing");
+
+// Esc in the popup window closes it, and the keyboard still reaches the text.
+press(popup.window(), SharedString::from(Key::Escape));
+assert!(popup_windows(&instance).is_empty(), "Esc closes the popup window");
+assert_eq!(combobox.accessible_expanded(), Some(false));
+assert!(instance.get_text() == "Bbx\u{e9}", "Esc keeps the text");
+assert!(instance.get_has_focus(), "Esc keeps the focus");
+type_text(window, "z");
+assert!(instance.get_text() == "Bbx\u{e9}z", "key after Esc lands in the text");
+assert_eq!(popup_windows(&instance).len(), 1, "key after Esc reopens the popup");
+assert_eq!(edited_count.get(), 5);
+
+// One Tab in the popup window closes it and moves the focus on.
+let popup = popup_windows(&instance).remove(0);
+press(popup.window(), SharedString::from(Key::Tab));
+mock_elapsed_time(500);
+assert!(popup_windows(&instance).is_empty(), "Tab closes the popup window");
+assert_eq!(combobox.accessible_expanded(), Some(false));
+assert!(!instance.get_has_focus(), "Tab leaves the text part");
+assert!(instance.get_after_has_focus(), "Tab moves the focus to the next field");
+assert_eq!(focus_owners(), 1, "exactly one item has the focus after Tab");
+type_text(window, "Q");
+assert_eq!(after.accessible_value().as_deref(), Some("Q"));
+assert!(instance.get_text() == "Bbx\u{e9}z", "key after Tab stays out of the text");
+assert_eq!(edited_count.get(), 5);
+
+// One Backtab moves the focus to the previous field the same way.
+instance.invoke_focus_box();
+assert!(instance.get_has_focus(), "focus() reaches the text part");
+type_text(window, "w");
+assert_eq!(popup_windows(&instance).len(), 1, "typing reopens the popup window");
+let popup = popup_windows(&instance).remove(0);
+press(popup.window(), SharedString::from(Key::Backtab));
+mock_elapsed_time(500);
+assert!(popup_windows(&instance).is_empty(), "Backtab closes the popup window");
+assert!(!instance.get_has_focus(), "Backtab leaves the text part");
+assert!(instance.get_before_has_focus(), "Backtab moves the focus to the previous field");
+assert_eq!(focus_owners(), 1, "exactly one item has the focus after Backtab");
+
+// A programmatic focus change closes the popup window.
+instance.invoke_focus_box();
+type_text(window, "v");
+assert_eq!(popup_windows(&instance).len(), 1, "typing opens the popup window again");
+instance.invoke_focus_after();
+mock_elapsed_time(500);
+assert!(popup_windows(&instance).is_empty(), "focus() elsewhere closes the popup window");
+assert_eq!(combobox.accessible_expanded(), Some(false));
+assert!(!instance.get_has_focus(), "focus() elsewhere leaves the text part");
+assert!(instance.get_after_has_focus(), "focus() elsewhere reaches the other field");
+assert_eq!(focus_owners(), 1, "exactly one item has the focus at the end");
+```
+
 */
