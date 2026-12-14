@@ -806,6 +806,86 @@ fn collect_popups_to_close(
     }
 }
 
+/// The items that opened the popups that a press closes, or `None` if it also closes a menu
+/// or a tooltip, or closes nothing.
+fn popup_openers(
+    popup_to_close: Option<NonZeroU32>,
+    popups_to_close: &[(WindowAdapterRc, NonZeroU32)],
+    window_adapter: &WindowAdapterRc,
+) -> Option<Vec<ItemWeak>> {
+    let closing = popup_to_close
+        .map(|popup_id| (window_adapter, popup_id))
+        .into_iter()
+        .chain(popups_to_close.iter().map(|(adapter, popup_id)| (adapter, *popup_id)));
+    let mut openers = Vec::new();
+    for (adapter, popup_id) in closing {
+        let window = WindowInner::from_pub(adapter.window());
+        let popups = window.active_popups.borrow();
+        let popup = popups.iter().find(|p| p.popup_id == popup_id)?;
+        if !matches!(popup.window_kind, WindowKind::Popup) {
+            return None;
+        }
+        openers.push(popup.parent_item.clone());
+    }
+    (!openers.is_empty()).then_some(openers)
+}
+
+/// The front-most item at `position`, in the coordinates of the parent of `item`,
+/// that handles pointer input.
+fn pointer_target_at(
+    item: &ItemRc,
+    position: LogicalPoint,
+    supports_transformations: bool,
+) -> Option<ItemRc> {
+    let geometry = item.geometry();
+    if item.borrow().as_ref().clips_children() && !geometry.contains(position) {
+        return None;
+    }
+    let local = item.map_to_children(position, supports_transformations)?;
+    let mut found = None;
+    let mut visitor = |tree: &ItemTreeRc, index: u32, _: Pin<ItemRef>| {
+        found =
+            pointer_target_at(&ItemRc::new(tree.clone(), index), local, supports_transformations);
+        if found.is_some() {
+            crate::item_tree::VisitChildrenResult::abort(index, 0)
+        } else {
+            crate::item_tree::VisitChildrenResult::CONTINUE
+        }
+    };
+    vtable::new_vref!(let mut visitor: VRefMut<crate::item_tree::ItemVisitorVTable> for crate::item_tree::ItemVisitor = &mut visitor);
+    VRc::borrow_pin(item.item_tree()).as_ref().visit_children_item(
+        item.index() as isize,
+        crate::item_tree::TraversalOrder::FrontToBack,
+        visitor,
+    );
+    found.or_else(|| {
+        (geometry.contains(position) && handles_pointer_input(item)).then(|| item.clone())
+    })
+}
+
+fn handles_pointer_input(item: &ItemRc) -> bool {
+    use crate::items::*;
+    item.downcast::<TextInput>().is_some()
+        || item.downcast::<TouchArea>().is_some()
+        || item.downcast::<WindowMoveArea>().is_some()
+        || item.downcast::<FocusScope>().is_some()
+        || item.downcast::<Flickable>().is_some()
+        || item.downcast::<ContextMenu>().is_some()
+        || item.downcast::<SwipeGestureHandler>().is_some()
+        || item.downcast::<ScaleRotateGestureHandler>().is_some()
+        || item.downcast::<DragArea>().is_some()
+        || item.downcast::<DropArea>().is_some()
+}
+
+/// Whether `item` is a text input inside one of the `openers`.
+fn is_text_input_in(item: &ItemRc, openers: &[ItemWeak]) -> bool {
+    item.downcast::<crate::items::TextInput>().is_some()
+        && core::iter::successors(Some(item.clone()), |i| {
+            i.parent_item(ParentItemTraversalMode::StopAtPopups)
+        })
+        .any(|ancestor| openers.iter().any(|opener| opener.upgrade().as_ref() == Some(&ancestor)))
+}
+
 impl WindowInner {
     /// Create a new instance of the window, given the window_adapter factory fn
     pub fn new(window_adapter_weak: Weak<dyn WindowAdapter>) -> Self {
@@ -1040,7 +1120,17 @@ impl WindowInner {
     /// `Drop` (if a `DropArea` had previously accepted the matching `DragMove`) or an
     /// `Exit` (if not). The reported `accepted` reflects the rewritten event, so a
     /// `Released` that completes a drop on a non-accepting target reports `accepted = false`.
-    pub(crate) fn process_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {
+    pub(crate) fn process_mouse_input(&self, event: MouseEvent) -> Option<MouseDispatchResult> {
+        self.dispatch_mouse_input(event, false)
+    }
+
+    /// `replay` is set for a press that already went through [`ClickState::check_repeat()`]
+    /// and is delivered a second time, after the popups it closed are gone.
+    fn dispatch_mouse_input(
+        &self,
+        mut event: MouseEvent,
+        replay: bool,
+    ) -> Option<MouseDispatchResult> {
         crate::animations::update_animations(crate::animations::Instant::now(self.context()));
 
         let item_tree = self.try_component()?;
@@ -1062,7 +1152,9 @@ impl WindowInner {
         }
 
         // handle multiple press release
-        event = self.click_state.check_repeat(event, self.context());
+        if !replay {
+            event = self.click_state.check_repeat(event, self.context());
+        }
 
         let window_adapter = self.window_adapter();
         let mut mouse_input_state = self.mouse_input_state.take();
@@ -1369,7 +1461,7 @@ impl WindowInner {
 
         let hover_position_after_drop =
             matches!(event, MouseEvent::Drop { .. }).then(|| event.position()).flatten();
-        let accepted = dispatch_accepted | grab_accepted;
+        let mut accepted = dispatch_accepted | grab_accepted;
 
         // The item that holds the press. Checked on every event while grabbed: a Flickable takes
         // over a held press on a move, and the grab stays set while its holder changes.
@@ -1421,6 +1513,10 @@ impl WindowInner {
             }
         }
 
+        let openers = (pressed_event && !replay && !is_native_popup)
+            .then(|| popup_openers(popup_to_close, &popups_to_close, &to_check_window_adapter))
+            .flatten();
+
         if let Some(popup_id) = popup_to_close {
             WindowInner::from_pub(to_check_window_adapter.window()).close_popup(popup_id);
         }
@@ -1429,6 +1525,17 @@ impl WindowInner {
         }
 
         self.ensure_tree_instantiated();
+        if let Some(openers) = openers
+            && let Some(position) = event.position()
+            && let Some(target) = pointer_target_at(
+                &ItemRc::new_root(item_tree.clone()),
+                position,
+                window_adapter.renderer().supports_transformations(),
+            )
+            && is_text_input_in(&target, &openers)
+        {
+            accepted |= self.dispatch_mouse_input(event.clone(), true).is_some_and(|r| r.accepted);
+        }
         if let Some(position) = hover_position_after_drop {
             self.process_mouse_input(MouseEvent::Moved {
                 position,

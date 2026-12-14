@@ -1,0 +1,213 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A press that closes an auto-close popup also reaches a text input inside the element that opened the popup.
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+
+    in-out property <string> ti-text <=> ti.text;
+    in-out property <string> other-text <=> other.text;
+    out property <bool> ti-focus: ti.has-focus;
+    out property <bool> other-focus: other.has-focus;
+    in-out property <int> clicks;
+    out property <bool> popup-open: popup.is-open;
+    out property <bool> stay-open: stay.is-open;
+
+    owner := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 30px;
+
+        ti := TextInput {
+            text: "abc";
+            single-line: true;
+        }
+
+        popup := PopupWindow {
+            x: 0px;
+            y: 40px;
+            width: 100px;
+            height: 50px;
+            close-policy: close-on-click-outside;
+            Rectangle { }
+        }
+    }
+
+    other := TextInput {
+        x: 0px;
+        y: 120px;
+        width: 100px;
+        height: 30px;
+        text: "xyz";
+        single-line: true;
+    }
+
+    button := TouchArea {
+        x: 150px;
+        y: 150px;
+        width: 50px;
+        height: 50px;
+        clicked => {
+            root.clicks += 1;
+        }
+    }
+
+    stay := PopupWindow {
+        x: 0px;
+        y: 200px;
+        width: 50px;
+        height: 30px;
+        close-policy: no-auto-close;
+        Rectangle { }
+    }
+
+    public function open-popup() {
+        ti.focus();
+        ti.clear-focus();
+        popup.show();
+        ti.focus();
+    }
+    public function open-stay() {
+        stay.show();
+    }
+    public function close-stay() {
+        stay.close();
+    }
+
+    out property <bool> test: true;
+}
+
+/*
+```rust
+use slint::{platform::{PointerEventButton, WindowEvent}, LogicalPosition, SharedString};
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+let click = |x: f32, y: f32| slint_testing::send_mouse_click(&instance, x, y);
+let type_text = |text: &str| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(text));
+
+// One click into the text closes the popup and places the cursor there, counted as one click.
+click(95., 15.);
+assert!(instance.get_ti_focus());
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+click(2., 15.);
+assert!(!instance.get_popup_open(), "the press closes the popup");
+assert!(instance.get_ti_focus());
+type_text("Q");
+assert!(instance.get_ti_text() == "Qabc", "the click placed the cursor and did not select a word");
+
+// A press, a drag and a release select the text dragged over.
+instance.set_ti_text("abc".into());
+mock_elapsed_time(1000);
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+window.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(2., 15.), button: PointerEventButton::Left });
+assert!(!instance.get_popup_open(), "the press closes the popup");
+window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(95., 15.) });
+window.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(95., 15.), button: PointerEventButton::Left });
+assert!(instance.get_ti_focus());
+type_text("Z");
+assert!(instance.get_ti_text() == "Z", "the drag selected the whole text");
+
+// A press on an item that is not a text input only closes the popup.
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+click(170., 170.);
+assert!(!instance.get_popup_open());
+assert_eq!(instance.get_clicks(), 0);
+
+// A press on a text input outside the element that opened the popup only closes it.
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+click(10., 135.);
+assert!(!instance.get_popup_open());
+assert!(!instance.get_other_focus());
+let before = instance.get_ti_text().len();
+type_text("Q");
+assert_eq!(instance.get_ti_text().len(), before + 1, "the key lands in the first text input");
+assert!(instance.get_other_text() == "xyz");
+
+// A popup that doesn't close automatically swallows the press, as before.
+instance.invoke_open_stay();
+assert!(instance.get_stay_open());
+let focus = instance.get_ti_focus();
+let text = instance.get_ti_text();
+click(2., 15.);
+assert!(instance.get_stay_open());
+assert_eq!(instance.get_ti_focus(), focus);
+assert!(instance.get_ti_text() == text);
+instance.invoke_close_stay();
+assert!(!instance.get_stay_open());
+```
+
+```rust
+use slint::{platform::{PointerEventButton, WindowEvent}, LogicalPosition, SharedString};
+use i_slint_backend_testing::mock_elapsed_time;
+
+// The popup is a window of its own, the way Qt does it, and every press goes to the main window.
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+let window = instance.window();
+let click = |x: f32, y: f32| slint_testing::send_mouse_click(&instance, x, y);
+let type_text = |text: &str| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(text));
+
+// One click into the text closes the popup and places the cursor there, counted as one click.
+click(95., 15.);
+assert!(instance.get_ti_focus());
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+click(2., 15.);
+assert!(!instance.get_popup_open(), "the press closes the popup");
+assert!(instance.get_ti_focus());
+type_text("Q");
+assert!(instance.get_ti_text() == "Qabc", "the click placed the cursor and did not select a word");
+
+// A press, a drag and a release select the text dragged over.
+instance.set_ti_text("abc".into());
+mock_elapsed_time(1000);
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+window.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(2., 15.), button: PointerEventButton::Left });
+assert!(!instance.get_popup_open(), "the press closes the popup");
+window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(95., 15.) });
+window.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(95., 15.), button: PointerEventButton::Left });
+assert!(instance.get_ti_focus());
+type_text("Z");
+assert!(instance.get_ti_text() == "Z", "the drag selected the whole text");
+
+// A press on an item that is not a text input only closes the popup.
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+click(170., 170.);
+assert!(!instance.get_popup_open());
+assert_eq!(instance.get_clicks(), 0);
+
+// A press on a text input outside the element that opened the popup only closes it.
+instance.invoke_open_popup();
+assert!(instance.get_popup_open());
+click(10., 135.);
+assert!(!instance.get_popup_open());
+assert!(!instance.get_other_focus());
+let before = instance.get_ti_text().len();
+type_text("Q");
+assert_eq!(instance.get_ti_text().len(), before + 1, "the key lands in the first text input");
+assert!(instance.get_other_text() == "xyz");
+
+// A popup that doesn't close automatically swallows the press, as before.
+instance.invoke_open_stay();
+assert!(instance.get_stay_open());
+let focus = instance.get_ti_focus();
+let text = instance.get_ti_text();
+click(2., 15.);
+assert!(instance.get_stay_open());
+assert_eq!(instance.get_ti_focus(), focus);
+assert!(instance.get_ti_text() == text);
+instance.invoke_close_stay();
+assert!(!instance.get_stay_open());
+```
+*/
