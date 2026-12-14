@@ -808,4 +808,94 @@ assert!(instance.get_after_has_focus(), "focus() elsewhere reaches the other fie
 assert_eq!(focus_owners(), 1, "exactly one item has the focus at the end");
 ```
 
+```rust
+use std::cell::Cell;
+use std::rc::Rc;
+use slint::{platform::{Key, PointerEventButton, WindowEvent}, LogicalPosition, SharedString};
+use slint_testing::WindowInner;
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+instance.set_text("".into());
+mock_elapsed_time(500);
+
+let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+let combobox = combobox_search.next().unwrap();
+let position = combobox.absolute_position();
+let size = combobox.size();
+let center_y = position.y + size.height / 2.;
+// The text part starts after the widget's 11px padding and ends before the chevron.
+let text_left = position.x + 11.;
+let text_right = position.x + size.width - 36.;
+let expanded = || combobox.accessible_expanded();
+let active_popups = || WindowInner::from_pub(window).active_popups().len();
+let edited_count = Rc::new(Cell::new(0));
+instance.on_box_edited({
+    let edited_count = edited_count.clone();
+    move |_| edited_count.set(edited_count.get() + 1)
+});
+let type_text = |text: &str| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(text));
+
+slint_testing::send_mouse_click(&instance, text_left + 20., center_y);
+assert!(instance.get_has_focus(), "click focuses the text part");
+type_text("Bb");
+assert!(instance.get_text() == "Bb", "typed keys land in the text");
+assert_eq!(expanded(), Some(true));
+assert_eq!(edited_count.get(), 2);
+
+// One click near the left edge of the text closes the popup and places the cursor there.
+mock_elapsed_time(1000);
+slint_testing::send_mouse_click(&instance, text_left + 2., center_y);
+assert_eq!(expanded(), Some(false), "the click closes the popup");
+assert!(instance.get_has_focus(), "the click keeps the focus");
+type_text("Q");
+assert!(instance.get_text() == "QBb", "the next key lands at the click");
+assert_eq!(edited_count.get(), 3);
+
+// A drag across the text with the popup open selects the text.
+type_text("c");
+assert_eq!(expanded(), Some(true), "typing reopens the popup");
+assert_eq!(edited_count.get(), 4);
+mock_elapsed_time(1000);
+window.dispatch_event(WindowEvent::PointerPressed {
+    position: LogicalPosition::new(text_left + 2., center_y),
+    button: PointerEventButton::Left,
+});
+window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(text_right, center_y) });
+window.dispatch_event(WindowEvent::PointerReleased {
+    position: LogicalPosition::new(text_right, center_y),
+    button: PointerEventButton::Left,
+});
+assert_eq!(expanded(), Some(false), "the drag closes the popup");
+assert!(instance.get_has_focus(), "the drag keeps the focus");
+assert_eq!(edited_count.get(), 4, "the drag edits nothing");
+type_text("Z");
+assert!(instance.get_text() == "Z", "the next key replaces the selection");
+assert_eq!(edited_count.get(), 5);
+
+// A right-click into the text with the popup open closes it and opens the context menu.
+type_text("y");
+assert!(instance.get_text() == "Zy", "typed keys land in the text again");
+assert_eq!(expanded(), Some(true), "typing reopens the popup");
+assert_eq!(active_popups(), 1);
+mock_elapsed_time(1000);
+window.dispatch_event(WindowEvent::PointerPressed {
+    position: LogicalPosition::new(text_left + 6., center_y),
+    button: PointerEventButton::Right,
+});
+window.dispatch_event(WindowEvent::PointerReleased {
+    position: LogicalPosition::new(text_left + 6., center_y),
+    button: PointerEventButton::Right,
+});
+assert_eq!(expanded(), Some(false), "the right-click closes the popup");
+assert_eq!(active_popups(), 1, "the right-click opens the context menu");
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Escape));
+assert_eq!(active_popups(), 0, "Esc closes the context menu");
+assert_eq!(expanded(), Some(false));
+assert!(instance.get_text() == "Zy", "the menu changes nothing");
+assert!(instance.get_has_focus(), "the focus stays in the text part");
+assert_eq!(edited_count.get(), 6);
+```
+
 */
