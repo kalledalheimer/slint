@@ -580,6 +580,21 @@ pub struct PopupWindow {
     properties_tracker: Pin<Box<PropertyTracker<true, PopupWindowPropertiesTracker>>>,
 }
 
+/// The item tree whose root item is the window item that `item_tree` belongs to.
+fn root_item_tree(mut item_tree: ItemTreeRc) -> ItemTreeRc {
+    loop {
+        if ItemRc::new_root(item_tree.clone()).downcast::<crate::items::WindowItem>().is_some() {
+            return item_tree;
+        }
+        let mut r = crate::item_tree::ItemWeak::default();
+        ItemTreeRc::borrow_pin(&item_tree).as_ref().parent_node(&mut r);
+        match r.upgrade() {
+            None => return item_tree,
+            Some(x) => item_tree = x.item_tree().clone(),
+        }
+    }
+}
+
 impl PopupWindow {
     /// Whether this popup is shown in the native window `window_adapter`.
     fn is_native_window(&self, window_adapter: &Rc<dyn WindowAdapter>) -> bool {
@@ -1538,6 +1553,18 @@ impl WindowInner {
         &self,
         mut internal_key_event: InternalKeyEvent,
     ) -> crate::input::KeyEventResult {
+        // Qt delivers the keyboard to the `Qt::Popup` window while it is open.
+        if self.kind.get().is_some_and(WindowKind::is_popup)
+            && let Some(parent) = self.parent_window_adapter()
+            && !self
+                .focus_item
+                .borrow()
+                .upgrade()
+                .is_some_and(|item| item.is_visible_or_clipped_by_flickable())
+        {
+            return WindowInner::from_pub(parent.window()).process_key_input(internal_key_event);
+        }
+
         self.ensure_tree_instantiated();
         // NFC-normalize the event text so that shortcut matching works consistently
         // regardless of the composed/decomposed form the backend provides
@@ -1757,7 +1784,12 @@ impl WindowInner {
             PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
             PopupWindowLocation::ChildWindow(..) => None,
         });
-        if let Some(popup_wa) = popup_wa {
+        let in_this_window = self.try_component().is_some_and(|component| {
+            ItemTreeRc::ptr_eq(&root_item_tree(new_focus_item.item_tree().clone()), &component)
+        });
+        if let Some(popup_wa) = popup_wa
+            && !in_this_window
+        {
             // Set the focus item on the popup's Window instead
             popup_wa.window().0.set_focus_item(new_focus_item, set_focus, reason);
             return;
@@ -1829,6 +1861,8 @@ impl WindowInner {
                 if result == crate::input::FocusEventResult::FocusAccepted {
                     self.track_focus_item(item);
                     item.try_scroll_into_visible(crate::items::ScrollBehavior::Smooth);
+                } else {
+                    *self.focus_item.borrow_mut() = Default::default();
                 }
 
                 result
@@ -2542,20 +2576,7 @@ impl WindowInner {
             self.close_popup(sibling);
         }
 
-        let root_of = |mut item_tree: ItemTreeRc| loop {
-            if ItemRc::new_root(item_tree.clone()).downcast::<crate::items::WindowItem>().is_some()
-            {
-                return item_tree;
-            }
-            let mut r = crate::item_tree::ItemWeak::default();
-            ItemTreeRc::borrow_pin(&item_tree).as_ref().parent_node(&mut r);
-            match r.upgrade() {
-                None => return item_tree,
-                Some(x) => item_tree = x.item_tree().clone(),
-            }
-        };
-
-        let parent_root_item_tree = root_of(parent_item.item_tree().clone());
+        let parent_root_item_tree = root_item_tree(parent_item.item_tree().clone());
         let parent_window_adapter = if let Some(parent_popup) = self
             .active_popups
             .borrow()

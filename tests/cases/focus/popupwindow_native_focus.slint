@@ -1,0 +1,433 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A text input keeps the focus while a popup that takes no focus is open,
+// also when the popup is a native window that receives the keys.
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+
+    in-out property ti-text <=> ti.text;
+    in-out property ti2-text <=> ti2.text;
+    out property <bool> ti-focus: ti.has-focus;
+    out property <bool> ti2-focus: ti2.has-focus;
+    in-out property <int> ti-accepted;
+    in-out property <string> inner-text;
+    in-out property <string> inner2-text;
+    in-out property <int> pick-keys;
+    in-out property <bool> fs1-focus;
+    in-out property <bool> fs2-focus;
+    out property <bool> list-open: list.is-open;
+    out property <bool> pick-open: pick.is-open;
+
+    ti := TextInput {
+        y: 0px;
+        width: 300px;
+        height: 30px;
+        single-line: true;
+        accepted => {
+            root.ti-accepted += 1;
+        }
+    }
+
+    ti2 := TextInput {
+        y: 250px;
+        width: 300px;
+        height: 30px;
+        single-line: true;
+    }
+
+    list := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 100px;
+        height: 60px;
+        close-policy: close-on-click-outside;
+        forward-focus: refuses;
+        Rectangle {
+            TouchArea { }
+            refuses := FocusScope {
+                enabled: false;
+                y: 0px;
+                height: 20px;
+            }
+
+            FocusScope {
+                enabled: false;
+                y: 20px;
+                height: 20px;
+            }
+
+            FocusScope {
+                enabled: false;
+                y: 40px;
+                height: 20px;
+            }
+        }
+    }
+
+    pick := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 100px;
+        height: 60px;
+        close-policy: close-on-click-outside;
+        fs1 := FocusScope {
+            y: 0px;
+            height: 20px;
+            key-pressed(event) => {
+                if (event.text == Key.Tab || event.text == Key.Backtab || event.text == Key.Escape) {
+                    return reject;
+                }
+                root.pick-keys += 1;
+                accept
+            }
+            changed has-focus => {
+                root.fs1-focus = self.has-focus;
+            }
+        }
+
+        fs2 := FocusScope {
+            y: 20px;
+            height: 20px;
+            key-pressed(event) => {
+                if (event.text == Key.Tab || event.text == Key.Backtab || event.text == Key.Escape) {
+                    return reject;
+                }
+                root.pick-keys += 1;
+                accept
+            }
+            changed has-focus => {
+                root.fs2-focus = self.has-focus;
+            }
+        }
+    }
+
+    form := PopupWindow {
+        x: 0px;
+        y: 40px;
+        width: 100px;
+        height: 60px;
+        forward-focus: inner;
+        Timer {
+            running: true;
+            interval: 200ms;
+            triggered => {
+                inner2.focus();
+                self.running = false;
+            }
+        }
+
+        inner := TextInput {
+            y: 0px;
+            height: 20px;
+            edited => {
+                root.inner-text = self.text;
+            }
+        }
+
+        inner2 := TextInput {
+            y: 30px;
+            height: 20px;
+            edited => {
+                root.inner2-text = self.text;
+            }
+        }
+    }
+
+    public function focus-ti() {
+        ti.focus();
+    }
+    public function focus-ti2() {
+        ti2.focus();
+    }
+    public function open-list() {
+        ti.focus();
+        ti.clear-focus();
+        list.show();
+        ti.focus();
+    }
+    public function close-list() {
+        list.close();
+    }
+    public function open-pick() {
+        ti.focus();
+        pick.show();
+    }
+    public function open-form() {
+        ti.focus();
+        form.show();
+    }
+
+    out property <bool> test: true;
+}
+
+/*
+```rust
+use slint::platform::{Key, WindowEvent};
+use slint::SharedString;
+
+fn press(window: &slint::Window, text: SharedString) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn type_text(window: &slint::Window, text: &str) {
+    for c in text.chars() {
+        press(window, SharedString::from(c));
+    }
+}
+
+fn press_key(window: &slint::Window, key: Key) {
+    press(window, SharedString::from(key));
+}
+
+// The popup is drawn inside the window, the way winit, LinuxKMS, Android and wasm do it.
+{
+    let instance = TestCase::new().unwrap();
+    let window = instance.window();
+
+    instance.invoke_focus_ti();
+    type_text(window, "a");
+    assert_eq!(instance.get_ti_text(), "a");
+
+    instance.invoke_open_list();
+    assert!(instance.get_list_open());
+    assert!(instance.get_ti_focus());
+    type_text(window, "b");
+    assert_eq!(instance.get_ti_text(), "ab");
+
+    press_key(window, Key::Escape);
+    assert!(!instance.get_list_open());
+    assert!(instance.get_ti_focus());
+    type_text(window, "c");
+    assert_eq!(instance.get_ti_text(), "abc");
+
+    instance.invoke_open_list();
+    press_key(window, Key::Tab);
+    assert!(!instance.get_ti_focus());
+    assert!(instance.get_ti2_focus());
+    instance.invoke_close_list();
+    assert!(instance.get_ti2_focus());
+    type_text(window, "x");
+    assert_eq!(instance.get_ti2_text(), "x");
+    assert_eq!(instance.get_ti_text(), "abc");
+}
+```
+
+```rust
+use slint::platform::{Key, WindowEvent};
+use slint::SharedString;
+
+fn press(window: &slint::Window, text: SharedString) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn type_text(window: &slint::Window, text: &str) {
+    for c in text.chars() {
+        press(window, SharedString::from(c));
+    }
+}
+
+fn press_key(window: &slint::Window, key: Key) {
+    press(window, SharedString::from(key));
+}
+
+fn with_shift(window: &slint::Window, key: Key) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: SharedString::from(Key::Shift) });
+    press_key(window, key);
+    window.dispatch_event(WindowEvent::KeyReleased { text: SharedString::from(Key::Shift) });
+}
+
+fn popup_window(instance: &TestCase) -> std::rc::Rc<dyn slint::platform::WindowAdapter> {
+    let windows = slint_testing::native_popup_windows(instance.window()).unwrap();
+    assert_eq!(windows.len(), 1);
+    windows[0].clone()
+}
+
+fn no_popup_window(instance: &TestCase) {
+    assert!(slint_testing::native_popup_windows(instance.window()).unwrap().is_empty());
+}
+
+// Every popup is its own window, the way Qt does it, and the keys go to that window while it is open.
+{
+    let instance = TestCase::new().unwrap();
+    slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+    let window = instance.window();
+
+    instance.invoke_focus_ti();
+    type_text(window, "a");
+    assert_eq!(instance.get_ti_text(), "a");
+
+    instance.invoke_open_list();
+    let popup = popup_window(&instance);
+    let popup = popup.window();
+    assert!(instance.get_list_open());
+    assert!(instance.get_ti_focus());
+    assert!(!instance.get_ti2_focus());
+
+    type_text(popup, "b");
+    assert_eq!(instance.get_ti_text(), "ab");
+    type_text(popup, "é");
+    assert_eq!(instance.get_ti_text(), "abé");
+    type_text(window, "c");
+    assert_eq!(instance.get_ti_text(), "abéc");
+
+    // Home and End scroll instead of moving the cursor on Apple platforms, so they must leave the cursor at the end here.
+    press_key(popup, Key::Home);
+    press_key(popup, Key::End);
+    assert_eq!(instance.get_ti_text(), "abéc");
+    press_key(popup, Key::LeftArrow);
+    type_text(popup, "L");
+    assert_eq!(instance.get_ti_text(), "abéLc");
+    press_key(popup, Key::Backspace);
+    assert_eq!(instance.get_ti_text(), "abéc");
+    press_key(popup, Key::Delete);
+    assert_eq!(instance.get_ti_text(), "abé");
+    press_key(popup, Key::Return);
+    assert_eq!(instance.get_ti_accepted(), 1);
+    with_shift(popup, Key::LeftArrow);
+    type_text(popup, "S");
+    assert_eq!(instance.get_ti_text(), "abS");
+    assert!(instance.get_list_open());
+
+    press_key(popup, Key::Escape);
+    assert!(!instance.get_list_open());
+    no_popup_window(&instance);
+    assert!(instance.get_ti_focus());
+    type_text(window, "d");
+    assert_eq!(instance.get_ti_text(), "abSd");
+
+    instance.invoke_open_list();
+    let popup = popup_window(&instance);
+    press_key(popup.window(), Key::Tab);
+    assert!(!instance.get_ti_focus());
+    assert!(instance.get_ti2_focus());
+    press_key(window, Key::Escape);
+    assert!(!instance.get_list_open());
+    assert!(instance.get_ti2_focus());
+    type_text(window, "x");
+    assert_eq!(instance.get_ti2_text(), "x");
+    assert_eq!(instance.get_ti_text(), "abSd");
+
+    instance.invoke_focus_ti();
+    instance.invoke_open_list();
+    let popup = popup_window(&instance);
+    press_key(popup.window(), Key::Backtab);
+    assert!(!instance.get_ti_focus());
+    assert!(instance.get_ti2_focus());
+}
+```
+
+```rust
+use slint::platform::{Key, WindowEvent};
+use slint::SharedString;
+use slint_testing::WindowInner;
+
+fn press(window: &slint::Window, text: SharedString) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn type_text(window: &slint::Window, text: &str) {
+    for c in text.chars() {
+        press(window, SharedString::from(c));
+    }
+}
+
+fn press_key(window: &slint::Window, key: Key) {
+    press(window, SharedString::from(key));
+}
+
+fn with_shift(window: &slint::Window, key: Key) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: SharedString::from(Key::Shift) });
+    press_key(window, key);
+    window.dispatch_event(WindowEvent::KeyReleased { text: SharedString::from(Key::Shift) });
+}
+
+fn popup_window(instance: &TestCase) -> std::rc::Rc<dyn slint::platform::WindowAdapter> {
+    let windows = slint_testing::native_popup_windows(instance.window()).unwrap();
+    assert_eq!(windows.len(), 1);
+    windows[0].clone()
+}
+
+fn has_focus_item(window: &slint::Window) -> bool {
+    WindowInner::from_pub(window).focus_item.borrow().upgrade().is_some()
+}
+
+// A popup that has focusable items but no focus item, and a popup that focuses a field of its own.
+{
+    let instance = TestCase::new().unwrap();
+    slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+    let window = instance.window();
+
+    instance.invoke_focus_ti();
+    type_text(window, "a");
+    instance.invoke_open_pick();
+    let popup = popup_window(&instance);
+    let popup = popup.window();
+    assert!(!instance.get_ti_focus());
+    assert!(!instance.get_fs1_focus());
+    assert!(!instance.get_fs2_focus());
+
+    type_text(popup, "k");
+    for key in [
+        Key::UpArrow,
+        Key::DownArrow,
+        Key::LeftArrow,
+        Key::RightArrow,
+        Key::Home,
+        Key::End,
+        Key::PageUp,
+        Key::PageDown,
+        Key::Return,
+        Key::Backspace,
+        Key::Delete,
+    ] {
+        press_key(popup, key);
+    }
+    with_shift(popup, Key::LeftArrow);
+    assert_eq!(instance.get_pick_keys(), 0);
+    assert_eq!(instance.get_ti_text(), "a");
+    assert_eq!(instance.get_ti_accepted(), 0);
+    assert!(!instance.get_ti_focus());
+    assert!(instance.get_pick_open());
+
+    press_key(popup, Key::Tab);
+    assert!(instance.get_fs1_focus());
+    let owners = [has_focus_item(window), has_focus_item(popup)];
+    assert_eq!(owners.iter().filter(|o| **o).count(), 1, "one window holds the focus item: {owners:?}");
+    press_key(popup, Key::UpArrow);
+    press_key(popup, Key::Return);
+    type_text(popup, "k");
+    assert_eq!(instance.get_pick_keys(), 3);
+    assert_eq!(instance.get_ti_text(), "a");
+    press_key(popup, Key::Tab);
+    assert!(instance.get_fs2_focus());
+    assert!(!instance.get_fs1_focus());
+    press_key(popup, Key::Backtab);
+    assert!(instance.get_fs1_focus());
+
+    press_key(popup, Key::Escape);
+    assert!(!instance.get_pick_open());
+    assert!(slint_testing::native_popup_windows(window).unwrap().is_empty());
+    assert!(instance.get_ti_focus());
+    type_text(window, "m");
+    assert_eq!(instance.get_ti_text(), "am");
+
+    instance.invoke_open_form();
+    let popup = popup_window(&instance);
+    let popup = popup.window();
+    type_text(popup, "q");
+    assert_eq!(instance.get_inner_text(), "q");
+    slint_testing::mock_elapsed_time(500);
+    type_text(popup, "r");
+    assert_eq!(instance.get_inner2_text(), "r");
+    assert_eq!(instance.get_inner_text(), "q");
+    assert_eq!(instance.get_ti_text(), "am");
+    assert_eq!(instance.get_ti2_text(), "");
+}
+```
+*/
