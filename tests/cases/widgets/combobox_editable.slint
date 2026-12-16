@@ -741,7 +741,7 @@ assert!(popup_windows(&instance).is_empty(), "click opens no popup");
 
 // The first typed key opens the popup as a window of its own, and the focus stays in one place.
 type_text(window, "B");
-assert!(instance.get_text() == "B", "first key lands in the text");
+assert_eq!(instance.get_text(), "B", "first key lands in the text");
 assert_eq!(popup_windows(&instance).len(), 1, "first key opens the popup window");
 assert_eq!(combobox.accessible_expanded(), Some(true));
 assert!(instance.get_has_focus(), "text part keeps the focus");
@@ -753,7 +753,7 @@ let popup = popup_windows(&instance).remove(0);
 type_text(popup.window(), "b");
 type_text(window, "x");
 type_text(popup.window(), "\u{e9}");
-assert!(instance.get_text() == "Bbx\u{e9}", "keys land in the order typed");
+assert_eq!(instance.get_text(), "Bbx\u{e9}", "keys land in the order typed");
 assert_eq!(edited_count.get(), 4);
 assert_eq!(popup_windows(&instance).len(), 1, "typing keeps one popup window");
 assert!(instance.get_has_focus(), "text part keeps the focus while typing");
@@ -763,10 +763,10 @@ assert_eq!(focus_owners(), 1, "exactly one item has the focus while typing");
 press(popup.window(), SharedString::from(Key::Escape));
 assert!(popup_windows(&instance).is_empty(), "Esc closes the popup window");
 assert_eq!(combobox.accessible_expanded(), Some(false));
-assert!(instance.get_text() == "Bbx\u{e9}", "Esc keeps the text");
+assert_eq!(instance.get_text(), "Bbx\u{e9}", "Esc keeps the text");
 assert!(instance.get_has_focus(), "Esc keeps the focus");
 type_text(window, "z");
-assert!(instance.get_text() == "Bbx\u{e9}z", "key after Esc lands in the text");
+assert_eq!(instance.get_text(), "Bbx\u{e9}z", "key after Esc lands in the text");
 assert_eq!(popup_windows(&instance).len(), 1, "key after Esc reopens the popup");
 assert_eq!(edited_count.get(), 5);
 
@@ -781,7 +781,7 @@ assert!(instance.get_after_has_focus(), "Tab moves the focus to the next field")
 assert_eq!(focus_owners(), 1, "exactly one item has the focus after Tab");
 type_text(window, "Q");
 assert_eq!(after.accessible_value().as_deref(), Some("Q"));
-assert!(instance.get_text() == "Bbx\u{e9}z", "key after Tab stays out of the text");
+assert_eq!(instance.get_text(), "Bbx\u{e9}z", "key after Tab stays out of the text");
 assert_eq!(edited_count.get(), 5);
 
 // One Backtab moves the focus to the previous field the same way.
@@ -814,7 +814,7 @@ assert_eq!(focus_owners(), 1, "exactly one item has the focus at the end");
 use std::cell::Cell;
 use std::rc::Rc;
 use slint::{platform::{Key, PointerEventButton, WindowEvent}, LogicalPosition, SharedString};
-use slint_testing::WindowInner;
+use i_slint_core::window::WindowInner;
 use i_slint_backend_testing::mock_elapsed_time;
 
 let instance = TestCase::new().unwrap();
@@ -842,7 +842,7 @@ let type_text = |text: &str| slint_testing::send_keyboard_string_sequence(&insta
 slint_testing::send_mouse_click(&instance, text_left + 20., center_y);
 assert!(instance.get_has_focus(), "click focuses the text part");
 type_text("Bb");
-assert!(instance.get_text() == "Bb", "typed keys land in the text");
+assert_eq!(instance.get_text(), "Bb", "typed keys land in the text");
 assert_eq!(expanded(), Some(true));
 assert_eq!(edited_count.get(), 2);
 
@@ -852,7 +852,7 @@ slint_testing::send_mouse_click(&instance, text_left + 2., center_y);
 assert_eq!(expanded(), Some(false), "the click closes the popup");
 assert!(instance.get_has_focus(), "the click keeps the focus");
 type_text("Q");
-assert!(instance.get_text() == "QBb", "the next key lands at the click");
+assert_eq!(instance.get_text(), "QBb", "the next key lands at the click");
 assert_eq!(edited_count.get(), 3);
 
 // A drag across the text with the popup open selects the text.
@@ -873,12 +873,12 @@ assert_eq!(expanded(), Some(false), "the drag closes the popup");
 assert!(instance.get_has_focus(), "the drag keeps the focus");
 assert_eq!(edited_count.get(), 4, "the drag edits nothing");
 type_text("Z");
-assert!(instance.get_text() == "Z", "the next key replaces the selection");
+assert_eq!(instance.get_text(), "Z", "the next key replaces the selection");
 assert_eq!(edited_count.get(), 5);
 
 // A right-click into the text with the popup open closes it and opens the context menu.
 type_text("y");
-assert!(instance.get_text() == "Zy", "typed keys land in the text again");
+assert_eq!(instance.get_text(), "Zy", "typed keys land in the text again");
 assert_eq!(expanded(), Some(true), "typing reopens the popup");
 assert_eq!(active_popups(), 1);
 mock_elapsed_time(1000);
@@ -895,7 +895,7 @@ assert_eq!(active_popups(), 1, "the right-click opens the context menu");
 slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Escape));
 assert_eq!(active_popups(), 0, "Esc closes the context menu");
 assert_eq!(expanded(), Some(false));
-assert!(instance.get_text() == "Zy", "the menu changes nothing");
+assert_eq!(instance.get_text(), "Zy", "the menu changes nothing");
 assert!(instance.get_has_focus(), "the focus stays in the text part");
 assert_eq!(edited_count.get(), 6);
 ```
@@ -1211,7 +1211,7 @@ fn popup_windows(instance: &TestCase) -> Vec<Rc<dyn slint::platform::WindowAdapt
     popup.window().dispatch_event(WindowEvent::PointerPressed { position: bbb_point, button: PointerEventButton::Left });
     popup.window().dispatch_event(WindowEvent::PointerReleased { position: bbb_point, button: PointerEventButton::Left });
     assert!(popup_windows(&instance).is_empty(), "a row click closes the popup window");
-    assert!(instance.get_text() == "Bbb", "the row lands in the text");
+    assert_eq!(instance.get_text(), "Bbb", "the row lands in the text");
     assert_eq!(instance.get_selected_log(), "Bbb|");
     assert!(instance.get_has_focus(), "the focus stays in the text part");
 
