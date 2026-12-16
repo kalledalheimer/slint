@@ -1228,4 +1228,178 @@ fn popup_windows(instance: &TestCase) -> Vec<Rc<dyn slint::platform::WindowAdapt
 }
 ```
 
+```rust
+use std::rc::Rc;
+use i_slint_core::input::{InternalKeyEvent, KeyEventType};
+use i_slint_core::window::WindowInner;
+use slint::{platform::{Key, WindowEvent}, ModelRc, SharedString, VecModel};
+use i_slint_backend_testing::mock_elapsed_time;
+
+fn model_of(items: &[&str]) -> ModelRc<SharedString> {
+    Rc::new(VecModel::from(items.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>())).into()
+}
+
+fn type_text(instance: &TestCase, text: &str) {
+    slint_testing::send_keyboard_string_sequence(instance, &SharedString::from(text));
+}
+
+fn press(instance: &TestCase, key: Key) {
+    slint_testing::send_keyboard_string_sequence(instance, &SharedString::from(key));
+}
+
+fn expanded(instance: &TestCase) -> Option<bool> {
+    slint_testing::ElementHandle::find_by_element_id(instance, "TestCase::box").next().unwrap().accessible_expanded()
+}
+
+fn click_chevron(instance: &TestCase) {
+    let chevron = slint_testing::ElementHandle::find_by_element_id(instance, "ComboBox::chevron-area").next().unwrap();
+    let (position, size) = (chevron.absolute_position(), chevron.size());
+    slint_testing::send_mouse_click(instance, position.x + size.width / 2., position.y + size.height / 2.);
+}
+
+fn compose(instance: &TestCase, preedit: &str) {
+    let mut event = InternalKeyEvent::default();
+    event.event_type = KeyEventType::UpdateComposition;
+    event.preedit_text = preedit.into();
+    instance.window().dispatch_event(WindowEvent::internal(event));
+}
+
+fn commit(instance: &TestCase, text: &str) {
+    let mut event = InternalKeyEvent::default();
+    event.event_type = KeyEventType::CommitComposition;
+    event.key_event.text = text.into();
+    instance.window().dispatch_event(WindowEvent::internal(event));
+}
+
+fn preedit(instance: &TestCase) -> String {
+    let item = WindowInner::from_pub(instance.window()).focus_item.borrow().upgrade().unwrap();
+    let text_input = item.downcast::<i_slint_core::items::TextInput>().unwrap();
+    let preedit = text_input.as_pin_ref().preedit_text().to_string();
+    preedit
+}
+
+fn popup_windows(instance: &TestCase) -> usize {
+    slint_testing::native_popup_windows(instance.window()).unwrap().len()
+}
+
+fn focused_instance(native: bool) -> TestCase {
+    let instance = TestCase::new().unwrap();
+    if native {
+        slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+    }
+    instance.set_text("".into());
+    instance.set_model(model_of(&["Aaa", "Abb", "Acc"]));
+    mock_elapsed_time(500);
+    instance.invoke_focus_box();
+    assert!(instance.get_has_focus());
+    instance
+}
+
+// A chevron click during a composition opens the popup once the composition ends, and keeps the text.
+fn chevron_during_composition(commit_it: bool) {
+    let instance = focused_instance(false);
+    type_text(&instance, "A");
+    press(&instance, Key::Escape);
+    assert_eq!(expanded(&instance), Some(false));
+    assert_eq!(instance.get_edited_log(), "A|");
+
+    compose(&instance, "ka");
+    click_chevron(&instance);
+    mock_elapsed_time(500);
+    assert_eq!(preedit(&instance), "ka");
+    assert_eq!(expanded(&instance), Some(false));
+    assert_eq!(instance.get_edited_log(), "A|");
+
+    if commit_it {
+        commit(&instance, "か");
+        mock_elapsed_time(500);
+        assert_eq!(instance.get_text(), "Aか");
+        assert_eq!(instance.get_edited_log(), "A|Aか|");
+    } else {
+        compose(&instance, "");
+        mock_elapsed_time(500);
+        assert_eq!(instance.get_text(), "A");
+        assert_eq!(instance.get_edited_log(), "A|");
+    }
+    assert_eq!(expanded(&instance), Some(true));
+    assert!(instance.get_has_focus());
+}
+
+// A model that arrives during a composition opens the popup once the composition ends.
+fn late_model_during_composition(commit_it: bool) {
+    let instance = focused_instance(false);
+    instance.on_box_edited({
+        let weak = instance.as_weak();
+        move |text| {
+            if text.as_str() == "Ax" {
+                weak.upgrade().unwrap().set_model(model_of(&[]));
+            }
+        }
+    });
+    type_text(&instance, "A");
+    assert_eq!(expanded(&instance), Some(true));
+    type_text(&instance, "x");
+    assert_eq!(expanded(&instance), Some(false));
+
+    compose(&instance, "ka");
+    instance.set_model(model_of(&["Axa"]));
+    mock_elapsed_time(500);
+    assert_eq!(preedit(&instance), "ka");
+    assert_eq!(expanded(&instance), Some(false));
+
+    if commit_it {
+        commit(&instance, "か");
+        mock_elapsed_time(500);
+        assert_eq!(instance.get_text(), "Axか");
+    } else {
+        compose(&instance, "");
+        mock_elapsed_time(500);
+        assert_eq!(instance.get_text(), "Ax");
+    }
+    assert_eq!(expanded(&instance), Some(true));
+    assert!(instance.get_has_focus());
+}
+
+// A text part that lost the focus during the composition opens nothing afterwards.
+fn focus_leaves_during_composition() {
+    let instance = focused_instance(false);
+    type_text(&instance, "A");
+    press(&instance, Key::Escape);
+    compose(&instance, "ka");
+    click_chevron(&instance);
+    instance.invoke_focus_after();
+    mock_elapsed_time(500);
+    assert_eq!(expanded(&instance), Some(false));
+    assert!(!instance.get_has_focus());
+    assert!(instance.get_after_has_focus());
+}
+
+// With the popup in a window of its own, the chevron opens no popup window during the composition.
+fn native_popup_during_composition() {
+    let instance = focused_instance(true);
+    type_text(&instance, "A");
+    press(&instance, Key::Escape);
+    assert_eq!(popup_windows(&instance), 0);
+
+    compose(&instance, "ka");
+    click_chevron(&instance);
+    mock_elapsed_time(500);
+    assert_eq!(preedit(&instance), "ka");
+    assert_eq!(popup_windows(&instance), 0);
+
+    commit(&instance, "か");
+    mock_elapsed_time(500);
+    assert_eq!(instance.get_text(), "Aか");
+    assert_eq!(popup_windows(&instance), 1);
+    assert!(instance.get_has_focus());
+}
+
+chevron_during_composition(true);
+chevron_during_composition(false);
+late_model_during_composition(true);
+late_model_during_composition(false);
+focus_leaves_during_composition();
+native_popup_during_composition();
+```
+
 */

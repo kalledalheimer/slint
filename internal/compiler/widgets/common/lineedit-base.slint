@@ -15,6 +15,7 @@ export component LineEditBase inherits Rectangle {
     @shadowable out property <bool> has-selection: text-input.has-selection;
     out property <int> anchor-position-byte-offset: text-input.anchor-position-byte-offset;
     out property <int> cursor-position-byte-offset: text-input.cursor-position-byte-offset;
+    out property <string> preedit-text: text-input.preedit-text;
 
     // When true, the password input shows as plain text.
     // Cleared automatically on focus loss.

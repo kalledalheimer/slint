@@ -19,6 +19,7 @@ export component ComboBoxBase {
     // Set from the ComboBox when the popup has the focus
     in-out property <bool> popup-has-focus;
     in property <bool> text-has-focus;
+    in property <bool> text-composing;
     in property <bool> popup-open;
 
     callback selected(current-value: string);
@@ -31,6 +32,7 @@ export component ComboBoxBase {
     property <bool> opening-popup;
     property <bool> edit-pending;
     property <bool> closed-for-empty-model;
+    property <bool> open-after-composition;
 
     public function user-edited(new-text: string) {
         root.edited(new-text);
@@ -45,11 +47,28 @@ export component ComboBoxBase {
                 root.close-popup();
             }
         } else if !root.popup-open && !root.opening-popup {
-            root.closed-for-empty-model = false;
-            root.opening-popup = true;
-            root.show-popup();
-            root.opening-popup = false;
+            root.open-popup-unless-composing();
         }
+    }
+
+    function open-popup-unless-composing() {
+        if root.text-composing {
+            root.open-after-composition = true;
+            return;
+        }
+        root.open-after-composition = false;
+        root.closed-for-empty-model = false;
+        root.opening-popup = true;
+        root.show-popup();
+        root.opening-popup = false;
+    }
+
+    public function request-popup() {
+        if root.editable && root.text-composing {
+            root.open-after-composition = !root.popup-open;
+            return;
+        }
+        root.show-popup();
     }
 
     public function select(index: int) {
@@ -123,10 +142,7 @@ export component ComboBoxBase {
             root.close-popup();
         }
         if root.editable && root.model.length > 0 && !root.popup-open && root.edit-pending && root.text-has-focus && !root.opening-popup {
-            root.closed-for-empty-model = false;
-            root.opening-popup = true;
-            root.show-popup();
-            root.opening-popup = false;
+            root.open-popup-unless-composing();
         }
     }
 
@@ -134,8 +150,18 @@ export component ComboBoxBase {
         root.update-current-value();
     }
 
+    changed text-composing => {
+        if !root.text-composing && root.open-after-composition {
+            root.open-after-composition = false;
+            if root.editable && root.model.length > 0 && !root.popup-open && root.text-has-focus && !root.opening-popup {
+                root.open-popup-unless-composing();
+            }
+        }
+    }
+
     changed text-has-focus => {
         if root.editable && !root.text-has-focus {
+            root.open-after-composition = false;
             root.edit-pending = false;
             if root.popup-open {
                 root.close-popup();

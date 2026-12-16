@@ -27,7 +27,7 @@ export component ComboBox {
     accessible-expandable: true;
     accessible-expanded: root.editable ? base.popup-open : base.popup-has-focus;
     accessible-value <=> root.current-value;
-    accessible-action-expand => { base.show-popup(); }
+    accessible-action-expand => { base.request-popup(); }
 
     states [
         disabled when !root.enabled : {
@@ -56,6 +56,7 @@ export component ComboBox {
         width: 100%;
         height: 100%;
         text-has-focus: line-edit.has-focus;
+        text-composing: line-edit.preedit-text != "";
         popup-open: popup.is-open;
 
         show-popup => {
@@ -155,7 +156,7 @@ export component ComboBox {
 
             clicked => {
                 line-edit.focus();
-                base.show-popup();
+                base.request-popup();
             }
         }
 
