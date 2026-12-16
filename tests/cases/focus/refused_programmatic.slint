@@ -272,6 +272,44 @@ instance.invoke_focus_disabled_a();
 assert_eq!(instance.get_focused(), "");
 ```
 
+```rust
+use slint::platform::{Key, WindowEvent};
+use slint::SharedString;
+use slint_testing::WindowInner;
+
+fn has_focus_item(window: &slint::Window) -> bool {
+    WindowInner::from_pub(window).focus_item.borrow().upgrade().is_some()
+}
+
+fn press(window: &slint::Window, text: SharedString) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+// A window whose items all refuse the focus ends without a focus item, and keys reach no item.
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+instance.set_all_disabled(true);
+let reason = instance.get_reason();
+
+instance.invoke_focus_disabled_a();
+assert_eq!(instance.get_focused(), "");
+assert!(!has_focus_item(window));
+
+press(window, SharedString::from(Key::Tab));
+assert_eq!(instance.get_focused(), "");
+assert!(!has_focus_item(window));
+
+press(window, SharedString::from(Key::Backtab));
+assert_eq!(instance.get_focused(), "");
+assert!(!has_focus_item(window));
+
+press(window, SharedString::from("a"));
+assert_eq!(instance.get_focused(), "");
+assert!(!has_focus_item(window));
+assert_eq!(instance.get_reason(), reason);
+```
+
 ```cpp
 using slint::cbindgen_private::FocusReason;
 
