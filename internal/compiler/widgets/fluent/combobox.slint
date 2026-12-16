@@ -64,7 +64,8 @@ export component ComboBox {
                 if root.model.length == 0 {
                     return;
                 }
-                // `show_popup` takes the focus item and `close_popup_impl` gives it back.
+                // Leave the window without a focus item while the popup opens, so closing the popup doesn't
+                // restore the old one; the text part gets the focus back below.
                 let anchor = line-edit.anchor-position-byte-offset;
                 let cursor = line-edit.cursor-position-byte-offset;
                 line-edit.focus();
