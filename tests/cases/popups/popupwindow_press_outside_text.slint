@@ -21,6 +21,8 @@ export component TestCase inherits Window {
     out property <bool> b-popup-open: b-popup.is-open;
     out property <int> c-presses;
     out property <bool> c-popup-open: c-popup.is-open;
+    out property <bool> c-focus: c-ti.has-focus;
+    in-out property <string> c-text <=> c-ti.text;
     out property <bool> d-focus: d-ti.has-focus;
     out property <bool> d-popup-open: d-popup.is-open;
     out property <bool> hold-open: hold.is-open;
@@ -44,7 +46,21 @@ export component TestCase inherits Window {
             width: 100px;
             height: 50px;
             close-policy: close-on-click-outside;
-            Rectangle { }
+            TouchArea {
+                clicked => {
+                    second.show();
+                }
+            }
+
+            // Covers `button`.
+            second := PopupWindow {
+                x: 150px;
+                y: 110px;
+                width: 50px;
+                height: 50px;
+                close-policy: close-on-click-outside;
+                Rectangle { }
+            }
         }
     }
 
@@ -145,7 +161,7 @@ export component TestCase inherits Window {
             }
         }
 
-        TextInput {
+        c-ti := TextInput {
             text: "abc";
             single-line: true;
         }
@@ -408,6 +424,43 @@ assert!(instance.get_c_popup_open());
 press_release(120., 65., PointerEventButton::Back);
 assert!(!instance.get_c_popup_open());
 assert_eq!(instance.get_c_presses(), 0, "the item behind a text input gets no press it ignores");
+
+// The right button without a context menu only closes the popup.
+mock_elapsed_time(1000);
+instance.invoke_open_c();
+assert!(instance.get_c_popup_open());
+press_release(120., 65., PointerEventButton::Right);
+assert!(!instance.get_c_popup_open());
+assert_eq!(instance.get_c_presses(), 0);
+assert!(!instance.get_c_focus());
+
+// The middle button reaches the text input, as in a plain click.
+mock_elapsed_time(1000);
+instance.invoke_open_c();
+assert!(instance.get_c_popup_open());
+press_release(120., 65., PointerEventButton::Middle);
+assert!(!instance.get_c_popup_open());
+assert_eq!(instance.get_c_presses(), 0);
+assert!(instance.get_c_focus());
+assert!(instance.get_c_text() == "abc");
+
+// One press closes a popup and the popup it opened, and places the cursor.
+mock_elapsed_time(1000);
+instance.invoke_open_popup();
+click(50., 60.);
+mock_elapsed_time(1000);
+click(170., 170.);
+assert!(instance.get_popup_open());
+assert_eq!(instance.get_clicks(), 0, "the second popup is open and takes the press");
+mock_elapsed_time(1000);
+click(2., 15.);
+assert!(!instance.get_popup_open());
+assert!(instance.get_ti_focus());
+type_text("Q");
+assert!(instance.get_ti_text() == "Qabc", "the click placed the cursor");
+mock_elapsed_time(1000);
+click(170., 170.);
+assert_eq!(instance.get_clicks(), 1, "the second popup is closed");
 
 // A press that closes a popup isn't passed on while another popup stays open.
 mock_elapsed_time(1000);
