@@ -60,11 +60,14 @@ export component ComboBox {
 
         show-popup => {
             if root.editable {
-                // `show_popup` takes the keyboard focus from the text part.
+                // `show_popup` takes the focus item and `close_popup_impl` gives it back.
+                let anchor = line-edit.anchor-position-byte-offset;
+                let cursor = line-edit.cursor-position-byte-offset;
                 line-edit.focus();
                 line-edit.clear-focus();
                 popup.show();
                 line-edit.focus();
+                line-edit.set-selection-offsets(anchor, cursor);
             } else {
                 popup.show();
             }
