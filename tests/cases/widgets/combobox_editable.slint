@@ -1226,6 +1226,45 @@ fn popup_windows(instance: &TestCase) -> Vec<Rc<dyn slint::platform::WindowAdapt
     assert!(popup_windows(&instance).is_empty(), "Esc closes the context menu");
     assert!(instance.get_has_focus(), "the focus stays in the text part");
 }
+
+// The accessible value of an editable ComboBox is its text, and no accessible write changes it.
+{
+    let instance = TestCase::new().unwrap();
+    let labels: Vec<SharedString> = (0..10).map(|i| SharedString::from(format!("r{i}"))).collect();
+    instance.set_model(ModelRc::new(VecModel::from(labels)));
+    mock_elapsed_time(500);
+    instance.set_current_index(8);
+    type_text(&instance, &String::from(char::from(Key::Escape)));
+    instance.set_text("".into());
+    mock_elapsed_time(500);
+    instance.invoke_focus_box();
+    type_text(&instance, "r");
+    let mut combobox_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::box");
+    let combobox = combobox_search.next().unwrap();
+    assert_eq!(instance.get_current_value(), "r8");
+    assert_eq!(combobox.accessible_value(), Some(SharedString::from("r")));
+
+    type_text(&instance, &String::from(char::from(Key::Escape)));
+    instance.set_text("zz".into());
+    mock_elapsed_time(500);
+    assert_eq!(combobox.accessible_value(), Some(SharedString::from("zz")));
+
+    let (edited_log, selected_log) = (instance.get_edited_log(), instance.get_selected_log());
+    combobox.set_accessible_value("r3");
+    mock_elapsed_time(500);
+    assert_eq!(instance.get_text(), "zz");
+    assert_eq!(instance.get_current_value(), "r8");
+    assert_eq!(instance.get_edited_log(), edited_log);
+    assert_eq!(instance.get_selected_log(), selected_log);
+    assert_eq!(combobox.accessible_value(), Some(SharedString::from("zz")));
+
+    let mut plain_search = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::plain-box");
+    let plain = plain_search.next().unwrap();
+    assert_eq!(plain.accessible_value(), Some(SharedString::from("Aaa")));
+    plain.set_accessible_value("zz");
+    mock_elapsed_time(500);
+    assert_eq!(plain.accessible_value(), Some(SharedString::from("Aaa")));
+}
 ```
 
 ```rust
