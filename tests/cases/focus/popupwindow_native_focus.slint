@@ -159,6 +159,15 @@ export component TestCase inherits Window {
         ti.focus();
         pick.show();
     }
+    public function open-pick-refocused() {
+        ti.focus();
+        ti.clear-focus();
+        pick.show();
+        ti.focus();
+    }
+    public function close-pick() {
+        pick.close();
+    }
     public function open-form() {
         ti.focus();
         form.show();
@@ -528,6 +537,38 @@ fn has_focus_item(window: &slint::Window) -> bool {
     assert!(instance.get_fs1_focus());
     assert!(!instance.get_fs2_focus());
     assert!(!has_focus_item(window));
+}
+
+// An item of the popup that takes the focus takes it from the window, and closing the popup gives it back.
+{
+    let instance = TestCase::new().unwrap();
+    slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+    let window = instance.window();
+
+    instance.invoke_open_pick_refocused();
+    let popup = popup_window(&instance);
+    let popup = popup.window();
+    assert!(instance.get_ti_focus());
+    assert!(!has_focus_item(popup));
+
+    press_key(popup, Key::Tab);
+    assert!(instance.get_fs1_focus());
+    assert!(!instance.get_ti_focus());
+    assert!(has_focus_item(popup));
+    assert!(!has_focus_item(window));
+
+    instance.invoke_focus_ti();
+    assert!(instance.get_ti_focus());
+    assert!(!has_focus_item(popup));
+
+    click(popup, 10., 30.);
+    assert!(instance.get_fs2_focus());
+    assert!(!instance.get_ti_focus());
+    assert!(!has_focus_item(window));
+
+    instance.invoke_close_pick();
+    assert!(!instance.get_pick_open());
+    assert!(instance.get_ti_focus());
 }
 ```
 */

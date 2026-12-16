@@ -2018,6 +2018,28 @@ impl WindowInner {
         }
     }
 
+    /// Take the focus item out of the windows that this native popup window was opened from.
+    /// Closing the popup gives it back.
+    fn take_parent_focus_items(&self, reason: FocusReason) {
+        if self.kind.get().is_none() {
+            return;
+        }
+        let Some(parent_wa) = self.parent_window_adapter() else { return };
+        let parent = WindowInner::from_pub(parent_wa.window());
+        parent.take_parent_focus_items(reason);
+        let Some(old) = parent.take_focus_item(&FocusEvent::FocusOut(reason)) else { return };
+        if let Some(popup) = parent.active_popups.borrow_mut().iter_mut().find(|p| {
+            matches!(&p.location, PopupWindowLocation::TopLevel(wa)
+                if Weak::ptr_eq(&Rc::downgrade(wa), &self.window_adapter_weak))
+        }) && popup.focus_item_in_parent.upgrade().is_none()
+        {
+            popup.focus_item_in_parent = old.downgrade();
+        }
+        if let Some(parent_wa) = parent_wa.internal(crate::InternalToken) {
+            parent_wa.handle_focus_change(Some(old), None);
+        }
+    }
+
     /// Take the focus_item out of this Window
     ///
     /// This sends the event which must be either FocusOut or WindowLostFocus for popups
@@ -2152,6 +2174,7 @@ impl WindowInner {
                 && self.publish_focus_item(&Some(current_item.clone()), reason)
                     == crate::input::FocusEventResult::FocusAccepted
             {
+                self.take_parent_focus_items(reason);
                 return Some(current_item); // Item was just published.
             }
             current_item = forward(current_item);
