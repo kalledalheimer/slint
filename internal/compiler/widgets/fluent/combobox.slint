@@ -60,6 +60,9 @@ export component ComboBox {
 
         show-popup => {
             if root.editable {
+                if root.model.length == 0 {
+                    return;
+                }
                 // `show_popup` takes the focus item and `close_popup_impl` gives it back.
                 let anchor = line-edit.anchor-position-byte-offset;
                 let cursor = line-edit.cursor-position-byte-offset;
@@ -132,6 +135,14 @@ export component ComboBox {
             edited(t) => {
                 base.user-edited(t);
             }
+
+            key-pressed(event) => {
+                if root.editable && base.popup-open && event.text == Key.Escape {
+                    base.dismiss-popup();
+                    return accept;
+                }
+                return reject;
+            }
         }
 
         chevron-area := TouchArea {
@@ -144,9 +155,7 @@ export component ComboBox {
 
             clicked => {
                 line-edit.focus();
-                if root.model.length > 0 {
-                    base.show-popup();
-                }
+                base.show-popup();
             }
         }
 

@@ -30,6 +30,7 @@ export component ComboBoxBase {
     // being shown (text.rs:1646-1665).
     property <bool> opening-popup;
     property <bool> edit-pending;
+    property <bool> closed-for-empty-model;
 
     public function user-edited(new-text: string) {
         root.edited(new-text);
@@ -40,9 +41,11 @@ export component ComboBoxBase {
         root.edit-pending = true;
         if root.model.length == 0 {
             if root.popup-open {
+                root.closed-for-empty-model = true;
                 root.close-popup();
             }
         } else if !root.popup-open && !root.opening-popup {
+            root.closed-for-empty-model = false;
             root.opening-popup = true;
             root.show-popup();
             root.opening-popup = false;
@@ -59,7 +62,15 @@ export component ComboBoxBase {
             root.update-current-value();
         }
 
+        if root.editable {
+            root.edit-pending = false;
+        }
         root.selected(root.current-value);
+    }
+
+    public function dismiss-popup() {
+        root.edit-pending = false;
+        root.close-popup();
     }
 
     public function move-selection-up() {
@@ -108,9 +119,11 @@ export component ComboBoxBase {
         root.reset-current();
 
         if root.editable && root.model.length == 0 && root.popup-open {
+            root.closed-for-empty-model = true;
             root.close-popup();
         }
         if root.editable && root.model.length > 0 && !root.popup-open && root.edit-pending && root.text-has-focus && !root.opening-popup {
+            root.closed-for-empty-model = false;
             root.opening-popup = true;
             root.show-popup();
             root.opening-popup = false;
@@ -131,7 +144,9 @@ export component ComboBoxBase {
     }
 
     changed popup-open => {
-        if root.editable && !root.popup-open && root.model.length > 0 {
+        if root.popup-open {
+            root.closed-for-empty-model = false;
+        } else if root.editable && !root.closed-for-empty-model {
             root.edit-pending = false;
         }
     }
