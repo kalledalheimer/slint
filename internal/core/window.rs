@@ -1696,7 +1696,7 @@ impl WindowInner {
         mut internal_key_event: InternalKeyEvent,
     ) -> crate::input::KeyEventResult {
         // Qt delivers the keyboard to the `Qt::Popup` window while it is open.
-        if self.kind.get().is_some_and(WindowKind::is_popup)
+        if self.kind.get().is_some()
             && let Some(parent) = self.parent_window_adapter()
             && !self
                 .focus_item
