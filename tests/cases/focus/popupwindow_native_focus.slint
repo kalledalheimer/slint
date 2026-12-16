@@ -18,6 +18,7 @@ export component TestCase inherits Window {
     in-out property <int> pick-keys;
     in-out property <bool> fs1-focus;
     in-out property <bool> fs2-focus;
+    in-out property <bool> inner-focus;
     out property <bool> list-open: list.is-open;
     out property <bool> pick-open: pick.is-open;
 
@@ -124,6 +125,9 @@ export component TestCase inherits Window {
             height: 20px;
             edited => {
                 root.inner-text = self.text;
+            }
+            changed has-focus => {
+                root.inner-focus = self.has-focus;
             }
         }
 
@@ -428,6 +432,102 @@ fn has_focus_item(window: &slint::Window) -> bool {
     assert_eq!(instance.get_inner_text(), "q");
     assert_eq!(instance.get_ti_text(), "am");
     assert_eq!(instance.get_ti2_text(), "");
+}
+```
+
+```rust
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{LogicalPosition, SharedString};
+use slint_testing::WindowInner;
+
+fn press(window: &slint::Window, text: SharedString) {
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn type_text(window: &slint::Window, text: &str) {
+    for c in text.chars() {
+        press(window, SharedString::from(c));
+    }
+}
+
+fn press_key(window: &slint::Window, key: Key) {
+    press(window, SharedString::from(key));
+}
+
+fn click(window: &slint::Window, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+}
+
+fn popup_window(instance: &TestCase) -> std::rc::Rc<dyn slint::platform::WindowAdapter> {
+    let windows = slint_testing::native_popup_windows(instance.window()).unwrap();
+    assert_eq!(windows.len(), 1);
+    windows[0].clone()
+}
+
+fn has_focus_item(window: &slint::Window) -> bool {
+    WindowInner::from_pub(window).focus_item.borrow().upgrade().is_some()
+}
+
+// A window and its native popups hold one focus item between them.
+
+// Focusing an item of the window takes the focus away from the popup's item.
+{
+    let instance = TestCase::new().unwrap();
+    slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+    let window = instance.window();
+
+    instance.invoke_focus_ti();
+    instance.invoke_open_form();
+    let popup = popup_window(&instance);
+    let popup = popup.window();
+    type_text(popup, "q");
+    assert_eq!(instance.get_inner_text(), "q");
+    assert!(instance.get_inner_focus());
+    assert!(has_focus_item(popup));
+
+    instance.invoke_focus_ti2();
+    assert!(instance.get_ti2_focus());
+    assert!(has_focus_item(window));
+    assert!(!has_focus_item(popup));
+
+    type_text(popup, "s");
+    assert_eq!(instance.get_ti2_text(), "s");
+    assert_eq!(instance.get_inner_text(), "q");
+    assert!(!instance.get_inner_focus());
+}
+
+// Tab in a popup that has focusable items but no focus item focuses one of them in the popup's own window.
+{
+    let instance = TestCase::new().unwrap();
+    slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+    let window = instance.window();
+
+    instance.invoke_focus_ti();
+    instance.invoke_open_pick();
+    let popup = popup_window(&instance);
+    let popup = popup.window();
+    assert!(!has_focus_item(window));
+    assert!(!has_focus_item(popup));
+
+    press_key(popup, Key::Tab);
+    assert!(instance.get_fs1_focus());
+    assert!(!instance.get_ti_focus());
+    assert!(has_focus_item(popup));
+    assert!(!has_focus_item(window));
+
+    click(popup, 10., 30.);
+    assert!(instance.get_fs2_focus());
+    assert!(!instance.get_fs1_focus());
+    assert!(has_focus_item(popup));
+    assert!(!has_focus_item(window));
+
+    press_key(popup, Key::Backtab);
+    assert!(instance.get_fs1_focus());
+    assert!(!instance.get_fs2_focus());
+    assert!(!has_focus_item(window));
 }
 ```
 */

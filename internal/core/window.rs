@@ -46,6 +46,27 @@ fn previous_focus_item(item: ItemRc) -> ItemRc {
     item.previous_focus_item()
 }
 
+/// `Some(true)` for a press of Tab, `Some(false)` for Backtab or Shift+Tab, `None` for any other
+/// key or with Ctrl, Meta or Alt held. Needs the modifiers of `event` to be set.
+fn tab_navigation_forward(event: &InternalKeyEvent) -> Option<bool> {
+    let modifiers = &event.key_event.modifiers;
+    if event.event_type != KeyEventType::KeyPressed
+        || modifiers.control
+        || modifiers.meta
+        || modifiers.alt
+    {
+        return None;
+    }
+    let text = &event.key_event.text;
+    if text.starts_with(key_codes::Tab) {
+        Some(!modifiers.shift)
+    } else if text.starts_with(key_codes::Backtab) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// The window kind when creating a new child window
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq)]
@@ -1651,6 +1672,20 @@ impl WindowInner {
         self.mouse_input_state.set(state);
     }
 
+    /// Moves the focus along a Tab or Backtab press inside this popup window.
+    /// Returns false if the event is another key or no item of the popup took the focus.
+    fn tab_within_popup(&self, event: &InternalKeyEvent) -> bool {
+        let mut event = event.clone();
+        event.key_event.modifiers = self.context().modifiers().get().modifiers_for(&event);
+        match tab_navigation_forward(&event) {
+            Some(true) => self.focus_next_item(),
+            Some(false) => self.focus_previous_item(),
+            None => return false,
+        }
+        self.ensure_tree_instantiated();
+        self.focus_item.borrow().upgrade().is_some()
+    }
+
     /// Receive a key event and pass it to the items of the component to
     /// change their state.
     ///
@@ -1669,6 +1704,9 @@ impl WindowInner {
                 .upgrade()
                 .is_some_and(|item| item.is_visible_or_clipped_by_flickable())
         {
+            if self.tab_within_popup(&internal_key_event) {
+                return crate::input::KeyEventResult::EventAccepted;
+            }
             return WindowInner::from_pub(parent.window()).process_key_input(internal_key_event);
         }
 
@@ -1774,24 +1812,12 @@ impl WindowInner {
         }
 
         // Make Tab/Backtab handle keyboard focus
-        let extra_mod = internal_key_event.key_event.modifiers.control
-            || internal_key_event.key_event.modifiers.meta
-            || internal_key_event.key_event.modifiers.alt;
-        if internal_key_event.key_event.text.starts_with(key_codes::Tab)
-            && !internal_key_event.key_event.modifiers.shift
-            && !extra_mod
-            && internal_key_event.event_type == KeyEventType::KeyPressed
-        {
-            self.focus_next_item();
-            self.ensure_tree_instantiated();
-            return crate::input::KeyEventResult::EventAccepted;
-        } else if (internal_key_event.key_event.text.starts_with(key_codes::Backtab)
-            || (internal_key_event.key_event.text.starts_with(key_codes::Tab)
-                && internal_key_event.key_event.modifiers.shift))
-            && internal_key_event.event_type == KeyEventType::KeyPressed
-            && !extra_mod
-        {
-            self.focus_previous_item();
+        if let Some(forward) = tab_navigation_forward(&internal_key_event) {
+            if forward {
+                self.focus_next_item();
+            } else {
+                self.focus_previous_item();
+            }
             self.ensure_tree_instantiated();
             return crate::input::KeyEventResult::EventAccepted;
         } else if internal_key_event.event_type == KeyEventType::KeyPressed
@@ -1891,9 +1917,15 @@ impl WindowInner {
             PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
             PopupWindowLocation::ChildWindow(..) => None,
         });
-        let in_this_window = self.try_component().is_some_and(|component| {
-            ItemTreeRc::ptr_eq(&root_item_tree(new_focus_item.item_tree().clone()), &component)
-        });
+        let native_popup_open = self
+            .active_popups
+            .borrow()
+            .iter()
+            .any(|p| matches!(p.location, PopupWindowLocation::TopLevel(_)));
+        let in_this_window = !native_popup_open
+            || self.try_component().is_some_and(|component| {
+                ItemTreeRc::ptr_eq(&root_item_tree(new_focus_item.item_tree().clone()), &component)
+            });
         if let Some(popup_wa) = popup_wa
             && !in_this_window
         {
@@ -1915,6 +1947,10 @@ impl WindowInner {
             }
         }
 
+        if set_focus && native_popup_open && in_this_window {
+            self.take_native_popup_focus_items(reason);
+        }
+
         let old = self.take_focus_item(&FocusEvent::FocusOut(reason));
         let new = if set_focus {
             self.move_focus(new_focus_item.clone(), next_focus_item, reason)
@@ -1924,6 +1960,24 @@ impl WindowInner {
         let window_adapter = self.window_adapter();
         if let Some(window_adapter) = window_adapter.internal(crate::InternalToken) {
             window_adapter.handle_focus_change(old, new);
+        }
+    }
+
+    /// Take the focus item out of the native popup windows of this window and of the popups they opened
+    fn take_native_popup_focus_items(&self, reason: FocusReason) {
+        let popup_windows: Vec<_> = self
+            .active_popups
+            .borrow()
+            .iter()
+            .filter_map(|p| match &p.location {
+                PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
+                PopupWindowLocation::ChildWindow(..) => None,
+            })
+            .collect();
+        for popup_wa in popup_windows {
+            let popup = WindowInner::from_pub(popup_wa.window());
+            popup.take_native_popup_focus_items(reason);
+            popup.take_focus_item(&FocusEvent::FocusOut(reason));
         }
     }
 
