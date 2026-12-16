@@ -13,7 +13,7 @@ export component ComboBox {
     implement ComboBoxInterface <=> base;
 
     property <length> popup-padding: 4px;
-    property <length> popup-scroll-y: -max(0, root.current-index - root.visible-items + 1) * FluentSizeSettings.item-height;
+    property <length> popup-scroll-y: root.editable ? 0px : -max(0, root.current-index - root.visible-items + 1) * FluentSizeSettings.item-height;
     property <int> visible-items: min(6, model.length);
 
     min-width: max(160px, layout.min-width);
@@ -204,7 +204,7 @@ export component ComboBox {
 
                         for value[index] in root.model : ListItem {
                             item: { text: value };
-                            is-selected: index == root.current-index;
+                            is-selected: !root.editable && index == root.current-index;
                             has-hover: touch-area.has-hover;
                             pressed: touch-area.pressed;
 
