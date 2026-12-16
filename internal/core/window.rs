@@ -884,27 +884,53 @@ fn pointer_target_at(
     })
 }
 
+/// Whether `item` is one that dispatch offers a pointer press to.
 fn handles_pointer_input(item: &ItemRc) -> bool {
     use crate::items::*;
-    item.downcast::<TextInput>().is_some()
-        || item.downcast::<TouchArea>().is_some()
-        || item.downcast::<WindowMoveArea>().is_some()
-        || item.downcast::<FocusScope>().is_some()
-        || item.downcast::<Flickable>().is_some()
-        || item.downcast::<ContextMenu>().is_some()
-        || item.downcast::<SwipeGestureHandler>().is_some()
-        || item.downcast::<ScaleRotateGestureHandler>().is_some()
-        || item.downcast::<DragArea>().is_some()
-        || item.downcast::<DropArea>().is_some()
+    macro_rules! enabled_item {
+        ($($ty:ident),*) => {
+            $(if let Some(item) = item.downcast::<$ty>() {
+                return item.as_pin_ref().enabled();
+            })*
+        };
+    }
+    enabled_item!(
+        TextInput,
+        TouchArea,
+        WindowMoveArea,
+        FocusScope,
+        ContextMenu,
+        SwipeGestureHandler,
+        ScaleRotateGestureHandler,
+        DragArea,
+        DropArea
+    );
+    item.downcast::<Flickable>().is_some()
 }
 
-/// Whether `item` is a text input inside one of the `openers`.
-fn is_text_input_in(item: &ItemRc, openers: &[ItemWeak]) -> bool {
-    item.downcast::<crate::items::TextInput>().is_some()
-        && core::iter::successors(Some(item.clone()), |i| {
-            i.parent_item(ParentItemTraversalMode::StopAtPopups)
-        })
-        .any(|ancestor| openers.iter().any(|opener| opener.upgrade().as_ref() == Some(&ancestor)))
+/// Whether `item` is a text input inside one of the `openers` that takes a press of `button`.
+/// A text input takes the left and the middle button, and the right one through a context menu
+/// between it and the opener.
+fn is_text_input_in(item: &ItemRc, openers: &[ItemWeak], button: PointerEventButton) -> bool {
+    if item.downcast::<crate::items::TextInput>().is_none() {
+        return false;
+    }
+    let mut has_context_menu = false;
+    for ancestor in core::iter::successors(Some(item.clone()), |i| {
+        i.parent_item(ParentItemTraversalMode::StopAtPopups)
+    }) {
+        if openers.iter().any(|opener| opener.upgrade().as_ref() == Some(&ancestor)) {
+            return match button {
+                PointerEventButton::Left | PointerEventButton::Middle => true,
+                PointerEventButton::Right => has_context_menu,
+                _ => false,
+            };
+        }
+        has_context_menu |= ancestor
+            .downcast::<crate::items::ContextMenu>()
+            .is_some_and(|menu| menu.as_pin_ref().enabled());
+    }
+    false
 }
 
 impl WindowInner {
@@ -1547,13 +1573,18 @@ impl WindowInner {
 
         self.ensure_tree_instantiated();
         if let Some(openers) = openers
-            && let Some(position) = event.position()
+            && let MouseEvent::Pressed { position, button, .. } = event
+            && !WindowInner::from_pub(to_check_window_adapter.window())
+                .active_popups
+                .borrow()
+                .iter()
+                .any(|p| !matches!(p.window_kind, WindowKind::ToolTip))
             && let Some(target) = pointer_target_at(
                 &ItemRc::new_root(item_tree.clone()),
                 position,
                 window_adapter.renderer().supports_transformations(),
             )
-            && is_text_input_in(&target, &openers)
+            && is_text_input_in(&target, &openers, button)
         {
             accepted |= self.dispatch_mouse_input(event.clone(), true).is_some_and(|r| r.accepted);
         }

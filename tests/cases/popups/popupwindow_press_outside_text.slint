@@ -14,6 +14,17 @@ export component TestCase inherits Window {
     in-out property <int> clicks;
     out property <bool> popup-open: popup.is-open;
     out property <bool> stay-open: stay.is-open;
+    out property <int> a-presses;
+    out property <bool> a-popup-open: a-popup.is-open;
+    in-out property <string> b-text <=> b-ti.text;
+    out property <bool> b-focus: b-ti.has-focus;
+    out property <bool> b-popup-open: b-popup.is-open;
+    out property <int> c-presses;
+    out property <bool> c-popup-open: c-popup.is-open;
+    out property <bool> d-focus: d-ti.has-focus;
+    out property <bool> d-popup-open: d-popup.is-open;
+    out property <bool> hold-open: hold.is-open;
+    out property <int> hold-presses;
 
     owner := Rectangle {
         x: 0px;
@@ -64,6 +75,126 @@ export component TestCase inherits Window {
         Rectangle { }
     }
 
+    a-owner := Rectangle {
+        x: 110px;
+        y: 0px;
+        width: 80px;
+        height: 30px;
+
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.a-presses += 1;
+                }
+            }
+        }
+
+        TextInput {
+            text: "abc";
+            single-line: true;
+            enabled: false;
+        }
+
+        a-popup := PopupWindow {
+            x: 0px;
+            y: 40px;
+            width: 60px;
+            height: 30px;
+            close-policy: close-on-click-outside;
+            Rectangle { }
+        }
+    }
+
+    b-owner := Rectangle {
+        x: 200px;
+        y: 0px;
+        width: 90px;
+        height: 30px;
+
+        b-ti := TextInput {
+            text: "abc";
+            single-line: true;
+        }
+
+        TouchArea {
+            enabled: false;
+        }
+
+        b-popup := PopupWindow {
+            x: 0px;
+            y: 40px;
+            width: 60px;
+            height: 30px;
+            close-policy: close-on-click-outside;
+            Rectangle { }
+        }
+    }
+
+    c-owner := Rectangle {
+        x: 110px;
+        y: 50px;
+        width: 80px;
+        height: 30px;
+
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.c-presses += 1;
+                }
+            }
+        }
+
+        TextInput {
+            text: "abc";
+            single-line: true;
+        }
+
+        c-popup := PopupWindow {
+            x: 0px;
+            y: 40px;
+            width: 60px;
+            height: 30px;
+            close-policy: close-on-click-outside;
+            Rectangle { }
+        }
+    }
+
+    d-owner := Rectangle {
+        x: 200px;
+        y: 50px;
+        width: 90px;
+        height: 30px;
+
+        d-ti := TextInput {
+            text: "abc";
+            single-line: true;
+        }
+
+        d-popup := PopupWindow {
+            x: 0px;
+            y: 40px;
+            width: 60px;
+            height: 30px;
+            close-policy: close-on-click-outside;
+            Rectangle { }
+        }
+    }
+
+    hold := PopupWindow {
+        x: 200px;
+        y: 50px;
+        width: 80px;
+        height: 30px;
+        close-policy: no-auto-close;
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.hold-presses += 1;
+                }
+            }
+        }
+    }
+
     public function open-popup() {
         ti.focus();
         ti.clear-focus();
@@ -75,6 +206,22 @@ export component TestCase inherits Window {
     }
     public function close-stay() {
         stay.close();
+    }
+    public function open-a() {
+        a-popup.show();
+    }
+    public function open-b() {
+        b-popup.show();
+    }
+    public function open-c() {
+        c-popup.show();
+    }
+    public function open-d() {
+        hold.show();
+        d-popup.show();
+    }
+    public function close-hold() {
+        hold.close();
     }
 
     out property <bool> test: true;
@@ -209,5 +356,57 @@ assert_eq!(instance.get_ti_focus(), focus);
 assert!(instance.get_ti_text() == text);
 instance.invoke_close_stay();
 assert!(!instance.get_stay_open());
+```
+
+```rust
+use slint::{platform::{PointerEventButton, WindowEvent}, LogicalPosition, SharedString};
+use i_slint_backend_testing::mock_elapsed_time;
+
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+let click = |x: f32, y: f32| slint_testing::send_mouse_click(&instance, x, y);
+let type_text = |text: &str| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(text));
+let press_release = |x: f32, y: f32, button: PointerEventButton| {
+    window.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(x, y), button });
+    window.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(x, y), button });
+};
+
+// A disabled text input takes no press, so the press doesn't reach the item behind it.
+instance.invoke_open_a();
+assert!(instance.get_a_popup_open());
+click(120., 15.);
+assert!(!instance.get_a_popup_open());
+assert_eq!(instance.get_a_presses(), 0, "the item behind a disabled text input gets no press");
+
+// A disabled item in front of an enabled text input is passed, as in a plain click.
+mock_elapsed_time(1000);
+instance.invoke_open_b();
+assert!(instance.get_b_popup_open());
+click(202., 15.);
+assert!(!instance.get_b_popup_open());
+assert!(instance.get_b_focus(), "the press reaches the text input behind the disabled item");
+type_text("Q");
+assert!(instance.get_b_text() == "Qabc", "the click placed the cursor");
+
+// A button the text input ignores only closes the popup.
+mock_elapsed_time(1000);
+instance.invoke_open_c();
+assert!(instance.get_c_popup_open());
+press_release(120., 65., PointerEventButton::Back);
+assert!(!instance.get_c_popup_open());
+assert_eq!(instance.get_c_presses(), 0, "the item behind a text input gets no press it ignores");
+
+// A press that closes a popup isn't passed on while another popup stays open.
+mock_elapsed_time(1000);
+instance.invoke_open_d();
+assert!(instance.get_d_popup_open());
+assert!(instance.get_hold_open());
+click(210., 65.);
+assert!(!instance.get_d_popup_open());
+assert!(instance.get_hold_open());
+assert_eq!(instance.get_hold_presses(), 0, "the popup that stays open gets no press");
+assert!(!instance.get_d_focus());
+instance.invoke_close_hold();
+assert!(!instance.get_hold_open());
 ```
 */
