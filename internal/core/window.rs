@@ -829,6 +829,7 @@ fn collect_popups_to_close(
 
 /// The items that opened the popups that a press closes, or `None` if it also closes a menu
 /// or a tooltip, or closes nothing.
+/// A popup declared directly in a window has no opener.
 fn popup_openers(
     popup_to_close: Option<NonZeroU32>,
     popups_to_close: &[(WindowAdapterRc, NonZeroU32)],
@@ -846,7 +847,12 @@ fn popup_openers(
         if !matches!(popup.window_kind, WindowKind::Popup) {
             return None;
         }
-        openers.push(popup.parent_item.clone());
+        let declared_in_window = popup.parent_item.upgrade().is_some_and(|item| {
+            item.parent_item(ParentItemTraversalMode::FindAllParents).is_none()
+        });
+        if !declared_in_window {
+            openers.push(popup.parent_item.clone());
+        }
     }
     (!openers.is_empty()).then_some(openers)
 }

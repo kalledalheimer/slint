@@ -25,6 +25,7 @@ export component TestCase inherits Window {
     out property <bool> d-popup-open: d-popup.is-open;
     out property <bool> hold-open: hold.is-open;
     out property <int> hold-presses;
+    out property <bool> root-popup-open: root-popup.is-open;
 
     owner := Rectangle {
         x: 0px;
@@ -195,6 +196,15 @@ export component TestCase inherits Window {
         }
     }
 
+    root-popup := PopupWindow {
+        x: 120px;
+        y: 240px;
+        width: 60px;
+        height: 30px;
+        close-policy: close-on-click-outside;
+        Rectangle { }
+    }
+
     public function open-popup() {
         ti.focus();
         ti.clear-focus();
@@ -219,6 +229,9 @@ export component TestCase inherits Window {
     public function open-d() {
         hold.show();
         d-popup.show();
+    }
+    public function open-root() {
+        root-popup.show();
     }
     public function close-hold() {
         hold.close();
@@ -408,5 +421,22 @@ assert_eq!(instance.get_hold_presses(), 0, "the popup that stays open gets no pr
 assert!(!instance.get_d_focus());
 instance.invoke_close_hold();
 assert!(!instance.get_hold_open());
+```
+
+```rust
+use slint::SharedString;
+
+let instance = TestCase::new().unwrap();
+let click = |x: f32, y: f32| slint_testing::send_mouse_click(&instance, x, y);
+let type_text = |text: &str| slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(text));
+
+// A popup declared directly in the window has no opener, so a press on a text field of the window only closes it.
+instance.invoke_open_root();
+assert!(instance.get_root_popup_open());
+click(10., 135.);
+assert!(!instance.get_root_popup_open());
+assert!(!instance.get_other_focus());
+type_text("Q");
+assert!(instance.get_other_text() == "xyz");
 ```
 */
