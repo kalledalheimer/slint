@@ -140,6 +140,10 @@ That entry point takes a `BackendDragEvent`, so drag and drop is the only input 
 └─────────────────┘
 ```
 
+A press that closes a popup normally ends there.
+See [Popup Input and Focus](window-backend-integration.md#popup-input-and-focus) for the
+one press the window passes on.
+
 ### Item Event Handlers
 
 Each item has two event handlers, both taking the `MouseEvent`, the window adapter, the item's
@@ -277,6 +281,9 @@ WindowInner::process_key_input()
        │
        ├── If popup active → send to popup
        │
+       ├── If this is a popup window without a focus item
+       │      → Tab moves the focus into it, other keys go to the parent window
+       │
        └── Send to focus item
               │
               ├── Item handles → KeyEventResult::EventAccepted
@@ -323,6 +330,7 @@ focus, and the `FocusReason`. See `internal/core/window.rs`.
 Items receive a `FocusEvent` — `FocusIn` or `FocusOut`, each carrying the `FocusReason` — and
 answer with `FocusEventResult::FocusAccepted` or `FocusIgnored`; an ignored event is offered to
 other items. See `internal/core/input.rs`.
+An item that ignores `FocusIn` doesn't become the window's focus item.
 
 ### Focus Chain Navigation
 

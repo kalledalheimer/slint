@@ -2000,7 +2000,7 @@ impl WindowInner {
         }
     }
 
-    /// Take the focus item out of the native popup windows of this window and of the popups they opened
+    /// Take the focus item out of the native popup windows of this window and of the popups they opened.
     fn take_native_popup_focus_items(&self, reason: FocusReason) {
         let popup_windows: Vec<_> = self
             .active_popups

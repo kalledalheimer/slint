@@ -201,6 +201,25 @@ A `PopupWindowLocation` is either `TopLevel`, its own window known to the window
 
 `PopupClosePolicy` is `CloseOnClick` (any click), `CloseOnClickOutside`, or `NoAutoClose`.
 
+### Popup Input and Focus
+
+A press outside an auto-close popup closes it and is otherwise dropped.
+The exception is a press on an enabled text input inside the element that opened the popup:
+the window passes it on, so one click closes the popup and places the cursor.
+That covers the left and the middle button, and the right button when a context menu sits
+between the text input and the opener.
+The press isn't passed on when the popup is declared directly in the window, when the press
+also closes a menu or a tooltip, or when another popup stays open.
+
+Some windowing systems deliver the keyboard to a `TopLevel` popup while it is open.
+A popup window without a visible focus item first offers Tab and Backtab to its own items,
+and sends every other key to the window that opened it.
+A popup that takes no focus this way leaves typing to an item of that window.
+
+The window and its `TopLevel` popups hold one focus item between them.
+Focusing an item in the window takes the focus item out of the popups.
+Focusing an item in a popup takes it out of the window, and closing the popup gives it back.
+
 ### Popup Placement
 
 `place_popup()` takes a `Placement` — currently only `Fixed`, a requested rectangle — and an
